@@ -1,6 +1,7 @@
 import 'react-native-url-polyfill/auto';
 import React, { useCallback, useEffect, useState } from 'react';
-import { SafeAreaView, StatusBar, StyleSheet } from 'react-native';
+import { StatusBar, StyleSheet } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import { AuthScreen } from './src/screens/AuthScreen';
 import { HomeNotesScreen } from './src/screens/HomeNotesScreen';
@@ -226,9 +227,11 @@ const MainShell: React.FC = () => {
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <MainShell />
-    </ThemeProvider>
+    <SafeAreaProvider>
+      <ThemeProvider>
+        <MainShell />
+      </ThemeProvider>
+    </SafeAreaProvider>
   );
 }
 
