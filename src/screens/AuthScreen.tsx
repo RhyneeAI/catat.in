@@ -9,6 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { Feather, FontAwesome5 } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import {
   AuthTabMode,
@@ -143,8 +144,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
             { backgroundColor: theme.colors.primaryHighlight },
           ]}
         >
+          <FontAwesome5
+            name="cloud"
+            size={11}
+            color={theme.colors.primaryDeep}
+            style={{ marginRight: 6 }}
+          />
           <Text style={[styles.syncPillText, { color: theme.colors.primaryDeep }]}>
-            ☁ Real-time Cloud Sync
+            Real-time Cloud Sync
           </Text>
         </View>
 
@@ -258,7 +265,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                 { backgroundColor: theme.colors.surfaceMuted },
               ]}
             >
-              <Text style={[styles.inputIcon, { color: theme.colors.textMuted }]}>👤</Text>
+              <Feather
+                name="user"
+                size={15}
+                color={theme.colors.textMuted}
+                style={styles.inputIcon}
+              />
               <TextInput
                 value={fullName}
                 onChangeText={setFullName}
@@ -281,7 +293,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
               { backgroundColor: theme.colors.surfaceMuted },
             ]}
           >
-            <Text style={[styles.inputIcon, { color: theme.colors.textMuted }]}>✉</Text>
+            <Feather
+              name="mail"
+              size={15}
+              color={theme.colors.textMuted}
+              style={styles.inputIcon}
+            />
             <TextInput
               value={email}
               onChangeText={setEmail}
@@ -305,7 +322,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
               { backgroundColor: theme.colors.surfaceMuted },
             ]}
           >
-            <Text style={[styles.inputIcon, { color: theme.colors.textMuted }]}>🔒</Text>
+            <Feather
+              name="lock"
+              size={15}
+              color={theme.colors.textMuted}
+              style={styles.inputIcon}
+            />
             <TextInput
               value={password}
               onChangeText={setPassword}
@@ -315,9 +337,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
               style={[styles.input, { color: theme.colors.textPrimary }]}
             />
             <Pressable onPress={() => setShowPassword((prev) => !prev)}>
-              <Text style={[styles.eyeToggle, { color: theme.colors.textMuted }]}>
-                {showPassword ? 'Sembunyi' : 'Lihat'}
-              </Text>
+              <Feather
+                name={showPassword ? 'eye-off' : 'eye'}
+                size={16}
+                color={theme.colors.textMuted}
+              />
             </Pressable>
           </View>
         </View>
@@ -337,7 +361,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                 },
               ]}
             >
-              {rememberMe ? <Text style={styles.checkmark}>✓</Text> : null}
+              {rememberMe ? <Feather name="check" size={11} color="#FFFFFF" /> : null}
             </View>
             <Text style={[styles.rememberText, { color: theme.colors.textSecondary }]}>
               Ingat saya
@@ -365,9 +389,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
           {loading ? (
             <ActivityIndicator color="#FFFFFF" />
           ) : (
-            <Text style={styles.primaryButtonText}>
-              {tab === 'login' ? 'Masuk ke Akun →' : 'Daftar Akun Baru →'}
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Text style={styles.primaryButtonText}>
+                {tab === 'login' ? 'Masuk ke Akun' : 'Daftar Akun Baru'}
+              </Text>
+              <Feather name="arrow-right" size={16} color="#FFFFFF" />
+            </View>
           )}
         </Pressable>
 
@@ -411,9 +438,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
       </View>
 
       {/* Security Footer */}
-      <Text style={[styles.securityFooter, { color: theme.colors.textMuted }]}>
-        🛡 256-bit Cloud Sync & Encrypted
-      </Text>
+      <View style={styles.securityFooterRow}>
+        <Feather name="shield" size={12} color={theme.colors.textMuted} />
+        <Text style={[styles.securityFooter, { color: theme.colors.textMuted }]}>
+          256-bit Cloud Sync &amp; Encrypted
+        </Text>
+      </View>
 
       {/* Forgot Password Modal */}
       <Modal
@@ -585,6 +615,8 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   syncPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 12,
     paddingVertical: 4,
     borderRadius: 9999,
@@ -746,8 +778,13 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  securityFooter: {
+  securityFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     marginTop: 22,
+  },
+  securityFooter: {
     fontSize: 11,
     fontWeight: '600',
   },

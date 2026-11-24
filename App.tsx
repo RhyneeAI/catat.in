@@ -86,6 +86,22 @@ const MainShell: React.FC = () => {
     };
   }, [refreshData]);
 
+  const handleSaveNote = useCallback(
+    async (updated: Note) => {
+      const saved = await saveNote(updated);
+      setActiveNotes((prev) => {
+        const exists = prev.some((n) => n.id === saved.id);
+        if (!exists) return [saved, ...prev];
+        return prev.map((n) =>
+          n.id === saved.id
+            ? { ...saved, category_name: n.category_name }
+            : n
+        );
+      });
+    },
+    []
+  );
+
   if (!userId) {
     return (
       <SafeAreaView
@@ -154,10 +170,7 @@ const MainShell: React.FC = () => {
             refreshData(userId, profile?.email);
             setRoute('home');
           }}
-          onSaveNote={async (updated) => {
-            const saved = await saveNote(updated);
-            setSelectedNote(saved);
-          }}
+          onSaveNote={handleSaveNote}
           onMoveToTrash={async (noteId) => {
             await moveNoteToTrash(noteId);
             await refreshData(userId, profile?.email);

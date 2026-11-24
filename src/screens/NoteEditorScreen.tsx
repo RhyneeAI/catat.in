@@ -8,6 +8,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { Feather, FontAwesome5 } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import Animated, { useAnimatedRef } from 'react-native-reanimated';
 import Sortable, { SortableGridRenderItem } from 'react-native-sortables';
@@ -98,11 +99,24 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
   }>({ bold: false, italic: false, underline: false });
   const [history, setHistory] = useState<NoteBlock[][]>([note.content]);
   const [historyIndex, setHistoryIndex] = useState<number>(0);
+
   const historyRef = useRef<NoteBlock[][]>([note.content]);
   const historyIndexRef = useRef<number>(0);
-  const isInitialMountRef = useRef<boolean>(true);
   const noteRef = useRef<Note>(note);
   noteRef.current = note;
+  const onSaveNoteRef = useRef(onSaveNote);
+  onSaveNoteRef.current = onSaveNote;
+
+  const draftRef = useRef({
+    title: note.title,
+    blocks: note.content,
+    labels: note.labels.length > 0 ? note.labels : ['Kuliah'],
+    categoryId: note.category_id,
+    isPinned: note.is_pinned,
+    colorTint: note.color_tint || '#FFFFFF',
+  });
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasPendingSaveRef = useRef(false);
 
   const wordCount = useMemo(
     () => calculateWordCount(title, blocks),
@@ -111,39 +125,72 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
 
   const keyExtractor = useCallback((item: NoteBlock) => item.id, []);
 
-  const pushBlocksWithHistory = useCallback((nextBlocks: NoteBlock[]) => {
-    setBlocks(nextBlocks);
-    const sliced = historyRef.current.slice(0, historyIndexRef.current + 1);
-    const nextHistory = [...sliced, nextBlocks];
-    historyRef.current = nextHistory;
-    historyIndexRef.current = sliced.length;
-    setHistory(nextHistory);
-    setHistoryIndex(sliced.length);
+  const persistCurrentDraft = useCallback(async () => {
+    const d = draftRef.current;
+    hasPendingSaveRef.current = false;
+    await onSaveNoteRef.current({
+      ...noteRef.current,
+      title: d.title,
+      content: d.blocks,
+      labels: d.labels,
+      category_id: d.categoryId,
+      is_pinned: d.isPinned,
+      color_tint: d.colorTint,
+      word_count: calculateWordCount(d.title, d.blocks),
+      updated_at: new Date().toISOString(),
+    });
+    setSaveStatus('saved');
   }, []);
 
-  // Debounced autosave matching "Tersimpan otomatis" pill in Figma 82:3
+  // Only triggers when user types/edits (keydown / onChangeText) or mutates blocks/meta — zero polling loop!
+  const scheduleSaveAfterEdit = useCallback(
+    (patch: Partial<typeof draftRef.current>) => {
+      draftRef.current = { ...draftRef.current, ...patch };
+      hasPendingSaveRef.current = true;
+      setSaveStatus('saving');
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+      }
+      saveTimerRef.current = setTimeout(() => {
+        saveTimerRef.current = null;
+        persistCurrentDraft();
+      }, 750);
+    },
+    [persistCurrentDraft]
+  );
+
   useEffect(() => {
-    if (isInitialMountRef.current) {
-      isInitialMountRef.current = false;
-      return;
+    return () => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleBackPress = useCallback(async () => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
     }
-    setSaveStatus('saving');
-    const timer = setTimeout(async () => {
-      await onSaveNote({
-        ...noteRef.current,
-        title,
-        content: blocks,
-        labels,
-        category_id: categoryId,
-        is_pinned: isPinned,
-        color_tint: colorTint,
-        word_count: calculateWordCount(title, blocks),
-        updated_at: new Date().toISOString(),
-      });
-      setSaveStatus('saved');
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [title, blocks, labels, categoryId, isPinned, colorTint, onSaveNote]);
+    if (hasPendingSaveRef.current) {
+      await persistCurrentDraft();
+    }
+    onBack();
+  }, [onBack, persistCurrentDraft]);
+
+  const pushBlocksWithHistory = useCallback(
+    (nextBlocks: NoteBlock[]) => {
+      setBlocks(nextBlocks);
+      const sliced = historyRef.current.slice(0, historyIndexRef.current + 1);
+      const nextHistory = [...sliced, nextBlocks];
+      historyRef.current = nextHistory;
+      historyIndexRef.current = sliced.length;
+      setHistory(nextHistory);
+      setHistoryIndex(sliced.length);
+      scheduleSaveAfterEdit({ blocks: nextBlocks });
+    },
+    [scheduleSaveAfterEdit]
+  );
 
   const handleToggleChecklistItem = (blockId: string, itemId: string) => {
     const next = toggleChecklistItemInBlocks(blocks, blockId, itemId);
@@ -267,7 +314,6 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
           ? `Gagal upload gambar ke cloud: ${err.message}`
           : 'Gagal mengunggah gambar ke Supabase Storage.'
       );
-    } finally {
       setSaveStatus('saved');
     }
   };
@@ -276,9 +322,11 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
     const parsed = parseLabelBadge(rawLabel);
     const nextVariant = cycleBadgeVariant(parsed.variant);
     const nextEncoded = formatLabelBadge(parsed.name, nextVariant);
-    setLabels((prev) =>
-      prev.map((item) => (item === rawLabel ? nextEncoded : item))
+    const nextLabels = labels.map((item) =>
+      item === rawLabel ? nextEncoded : item
     );
+    setLabels(nextLabels);
+    scheduleSaveAfterEdit({ labels: nextLabels });
   };
 
   const handleUpsertBadge = (name: string, variant: BadgeVariant) => {
@@ -287,29 +335,34 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
       return;
     }
     const encoded = formatLabelBadge(cleanName, variant);
-    setLabels((prev) => {
-      const filtered = prev.filter(
-        (item) => parseLabelBadge(item).name.toLowerCase() !== cleanName.toLowerCase()
-      );
-      return [...filtered, encoded];
-    });
+    const filtered = labels.filter(
+      (item) =>
+        parseLabelBadge(item).name.toLowerCase() !== cleanName.toLowerCase()
+    );
+    const nextLabels = [...filtered, encoded];
+    setLabels(nextLabels);
+    scheduleSaveAfterEdit({ labels: nextLabels });
   };
 
   const handleUndo = () => {
     if (historyIndex > 0) {
       const prevIdx = historyIndex - 1;
+      const prevBlocks = historyRef.current[prevIdx];
       historyIndexRef.current = prevIdx;
       setHistoryIndex(prevIdx);
-      setBlocks(historyRef.current[prevIdx]);
+      setBlocks(prevBlocks);
+      scheduleSaveAfterEdit({ blocks: prevBlocks });
     }
   };
 
   const handleRedo = () => {
     if (historyIndex < history.length - 1) {
       const nextIdx = historyIndex + 1;
+      const nextBlocks = historyRef.current[nextIdx];
       historyIndexRef.current = nextIdx;
       setHistoryIndex(nextIdx);
-      setBlocks(historyRef.current[nextIdx]);
+      setBlocks(nextBlocks);
+      scheduleSaveAfterEdit({ blocks: nextBlocks });
     }
   };
 
@@ -331,10 +384,8 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
           },
         ]}
       >
-        <Pressable onPress={onBack} style={styles.backBtn}>
-          <Text style={[styles.backIcon, { color: theme.colors.textPrimary }]}>
-            ←
-          </Text>
+        <Pressable onPress={handleBackPress} style={styles.backBtn}>
+          <Feather name="chevron-left" size={24} color={theme.colors.textPrimary} />
         </Pressable>
         <Text style={[styles.topBarTitle, { color: theme.colors.textPrimary }]}>
           Note Editor
@@ -343,9 +394,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
           onPress={() => onMoveToTrash(note.id)}
           style={styles.deleteTopBtn}
         >
-          <Text style={{ color: theme.colors.danger, fontSize: 13, fontWeight: '700' }}>
-            Hapus
-          </Text>
+          <Feather name="trash-2" size={18} color={theme.colors.danger} />
         </Pressable>
       </View>
 
@@ -360,8 +409,18 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
           <View
             style={[
               styles.autosaveDot,
-              { backgroundColor: theme.colors.primary },
+              {
+                backgroundColor:
+                  saveStatus === 'saving'
+                    ? '#F59E0B'
+                    : theme.colors.primary,
+              },
             ]}
+          />
+          <FontAwesome5
+            name="cloud"
+            size={11}
+            color={theme.colors.primaryDeep}
           />
           <Text
             style={[
@@ -369,7 +428,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
               { color: theme.colors.primaryDeep },
             ]}
           >
-            ☁ {saveStatus === 'saving' ? 'Menyimpan...' : 'Tersimpan otomatis'}
+            {saveStatus === 'saving' ? 'Menyimpan...' : 'Tersimpan otomatis'}
           </Text>
         </View>
 
@@ -385,6 +444,12 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
               },
             ]}
           >
+            <Feather
+              name={reorderMode ? 'check' : 'move'}
+              size={12}
+              color={reorderMode ? '#FFFFFF' : theme.colors.primaryDeep}
+              style={{ marginRight: 4 }}
+            />
             <Text
               style={{
                 fontSize: 11,
@@ -392,12 +457,16 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                 color: reorderMode ? '#FFFFFF' : theme.colors.primaryDeep,
               }}
             >
-              {reorderMode ? '✓ Selesai' : '⇅ Atur Blok'}
+              {reorderMode ? 'Selesai' : 'Atur'}
             </Text>
           </Pressable>
 
           <Pressable
-            onPress={() => setIsPinned((prev) => !prev)}
+            onPress={() => {
+              const nextPinned = !isPinned;
+              setIsPinned(nextPinned);
+              scheduleSaveAfterEdit({ isPinned: nextPinned });
+            }}
             style={[
               styles.quickActionBtn,
               {
@@ -407,7 +476,15 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
               },
             ]}
           >
-            <Text style={{ fontSize: 13 }}>📌</Text>
+            <FontAwesome5
+              name="thumbtack"
+              size={13}
+              color={
+                isPinned
+                  ? theme.colors.primaryDeep
+                  : theme.colors.textSecondary
+              }
+            />
           </Pressable>
 
           <Pressable
@@ -417,7 +494,11 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
               { backgroundColor: theme.colors.surfaceMuted },
             ]}
           >
-            <Text style={{ fontSize: 13 }}>🎨</Text>
+            <FontAwesome5
+              name="palette"
+              size={13}
+              color={theme.colors.textSecondary}
+            />
           </Pressable>
 
           <Pressable
@@ -427,9 +508,11 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
               { backgroundColor: theme.colors.surfaceMuted },
             ]}
           >
-            <Text style={{ fontSize: 13, color: theme.colors.textPrimary }}>
-              •••
-            </Text>
+            <Feather
+              name="more-horizontal"
+              size={15}
+              color={theme.colors.textSecondary}
+            />
           </Pressable>
         </View>
       </View>
@@ -453,28 +536,24 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                   },
                 ]}
               >
+                <FontAwesome5 name="tag" size={10} color={badgeStyle.text} />
                 <Text
                   style={[
                     styles.activeCategoryText,
                     { color: badgeStyle.text },
                   ]}
                 >
-                  🏷 {parsed.name}
+                  {parsed.name}
                 </Text>
                 <Pressable
-                  onPress={() =>
-                    setLabels((prev) => prev.filter((item) => item !== lbl))
-                  }
+                  onPress={() => {
+                    const nextLabels = labels.filter((item) => item !== lbl);
+                    setLabels(nextLabels);
+                    scheduleSaveAfterEdit({ labels: nextLabels });
+                  }}
                   hitSlop={6}
                 >
-                  <Text
-                    style={[
-                      styles.removeChipBtn,
-                      { color: badgeStyle.text },
-                    ]}
-                  >
-                    ×
-                  </Text>
+                  <Feather name="x" size={11} color={badgeStyle.text} />
                 </Pressable>
               </Pressable>
             );
@@ -487,13 +566,19 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
               { backgroundColor: theme.colors.surfaceMuted },
             ]}
           >
+            <Feather
+              name="plus"
+              size={11}
+              color={theme.colors.textSecondary}
+              style={{ marginRight: 3 }}
+            />
             <Text
               style={[
                 styles.addLabelBtnText,
                 { color: theme.colors.textSecondary },
               ]}
             >
-              + Label
+              Label
             </Text>
           </Pressable>
         </View>
@@ -504,7 +589,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
       </View>
 
       <Text style={[styles.badgeHintText, { color: theme.colors.textMuted }]}>
-        Ketuk badge untuk ganti warna • Hold bar ⠿ di tiap blok untuk geser bebas ke urutan mana pun
+        Ketuk badge untuk ganti warna • Hold bar blok untuk geser bebas ke urutan mana pun
       </Text>
 
       {uploadError ? (
@@ -514,11 +599,17 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
             { backgroundColor: theme.colors.dangerSurface },
           ]}
         >
+          <Feather
+            name="alert-triangle"
+            size={13}
+            color={theme.colors.danger}
+            style={{ marginRight: 6 }}
+          />
           <Text style={[styles.uploadErrorText, { color: theme.colors.danger }]}>
-            ⚠ {uploadError}
+            {uploadError}
           </Text>
           <Pressable onPress={() => setUploadError(null)}>
-            <Text style={{ color: theme.colors.danger, fontWeight: '800' }}>✕</Text>
+            <Feather name="x" size={14} color={theme.colors.danger} />
           </Pressable>
         </View>
       ) : null}
@@ -532,7 +623,10 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
         {/* Note Title */}
         <TextInput
           value={title}
-          onChangeText={setTitle}
+          onChangeText={(txt) => {
+            setTitle(txt);
+            scheduleSaveAfterEdit({ title: txt });
+          }}
           placeholder="Judul Catatan..."
           placeholderTextColor={theme.colors.textMuted}
           multiline
@@ -560,8 +654,8 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
             borderWidth: 2,
             flex: 1,
           }}
-          rowGap={10}
           scrollableRef={scrollableRef}
+          rowGap={10}
           onDragEnd={useCallback(
             ({ data }: { data: NoteBlock[] }) => pushBlocksWithHistory(data),
             [pushBlocksWithHistory]
@@ -582,7 +676,12 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                     ]}
                   >
                     <View style={styles.leadHeaderRow}>
-                      <Text style={{ fontSize: 13, marginRight: 6 }}>🏳</Text>
+                      <FontAwesome5
+                        name="flag"
+                        size={12}
+                        color={theme.colors.primaryDeep}
+                        style={{ marginRight: 7 }}
+                      />
                       <TextInput
                         value={block.title}
                         onChangeText={(txt) =>
@@ -629,7 +728,11 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                         { backgroundColor: theme.colors.surface },
                       ]}
                     >
-                      <Text style={{ fontSize: 14 }}>💡</Text>
+                      <FontAwesome5
+                        name="lightbulb"
+                        size={14}
+                        color={theme.colors.primaryDeep}
+                      />
                     </View>
                     <View style={styles.calloutContentCol}>
                       <TextInput
@@ -718,7 +821,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                           ]}
                         >
                           {item.checked ? (
-                            <Text style={styles.checklistTick}>✓</Text>
+                            <Feather name="check" size={12} color="#FFFFFF" />
                           ) : null}
                         </Pressable>
                         <TextInput
@@ -780,7 +883,15 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                       >
                         {block.label || 'Lampiran Gambar'}
                       </Text>
-                      <Pressable onPress={() => setPreviewImageUrl(block.url)}>
+                      <Pressable
+                        onPress={() => setPreviewImageUrl(block.url)}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+                      >
+                        <Feather
+                          name="external-link"
+                          size={11}
+                          color={theme.colors.primaryDeep}
+                        />
                         <Text
                           style={{
                             fontSize: 11,
@@ -788,7 +899,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                             color: theme.colors.primaryDeep,
                           }}
                         >
-                          ↗ Buka Penuh
+                          Buka Penuh
                         </Text>
                       </Pressable>
                     </View>
@@ -836,8 +947,14 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                         />
                       )}
                       <View style={styles.imageFilenameOverlay}>
+                        <Feather
+                          name="image"
+                          size={11}
+                          color="#FFFFFF"
+                          style={{ marginRight: 5 }}
+                        />
                         <Text style={styles.imageFilenameText}>
-                          🖼 {block.filename}
+                          {block.filename}
                         </Text>
                       </View>
                     </Pressable>
@@ -913,13 +1030,19 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                   >
                     <Sortable.Handle>
                       <View style={styles.dragHandleArea}>
+                        <Feather
+                          name="menu"
+                          size={12}
+                          color={theme.colors.primaryDeep}
+                          style={{ marginRight: 6 }}
+                        />
                         <Text
                           style={[
                             styles.dragHandleIcon,
                             { color: theme.colors.primaryDeep },
                           ]}
                         >
-                          ⠿ {BLOCK_TYPE_LABELS[block.type]} • Tahan &amp; geser
+                          {BLOCK_TYPE_LABELS[block.type]} • Tahan &amp; geser
                         </Text>
                       </View>
                     </Sortable.Handle>
@@ -942,14 +1065,11 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                               },
                             ]}
                           >
-                            <Text
-                              style={{
-                                color: theme.colors.primaryDeep,
-                                fontWeight: '800',
-                              }}
-                            >
-                              ↑
-                            </Text>
+                            <Feather
+                              name="arrow-up"
+                              size={13}
+                              color={theme.colors.primaryDeep}
+                            />
                           </Pressable>
                           <Pressable
                             onPress={() =>
@@ -967,14 +1087,11 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                               },
                             ]}
                           >
-                            <Text
-                              style={{
-                                color: theme.colors.primaryDeep,
-                                fontWeight: '800',
-                              }}
-                            >
-                              ↓
-                            </Text>
+                            <Feather
+                              name="arrow-down"
+                              size={13}
+                              color={theme.colors.primaryDeep}
+                            />
                           </Pressable>
                         </>
                       ) : null}
@@ -989,14 +1106,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                           { backgroundColor: theme.colors.dangerSurface },
                         ]}
                       >
-                        <Text
-                          style={{
-                            color: theme.colors.danger,
-                            fontWeight: '800',
-                          }}
-                        >
-                          ✕
-                        </Text>
+                        <Feather name="x" size={13} color={theme.colors.danger} />
                       </Pressable>
                     </View>
                   </View>
@@ -1099,39 +1209,41 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
             { backgroundColor: theme.colors.primaryHighlight },
           ]}
         >
-          <Text style={{ color: theme.colors.primaryDeep, fontWeight: '800' }}>
-            ☑
-          </Text>
+          <Feather
+            name="check-square"
+            size={16}
+            color={theme.colors.primaryDeep}
+          />
         </Pressable>
 
         <Pressable
           onPress={() => handleAddBlock('callout')}
           style={styles.toolbarBtn}
         >
-          <Text style={{ color: theme.colors.textPrimary, fontWeight: '700' }}>
-            💡
-          </Text>
+          <FontAwesome5
+            name="lightbulb"
+            size={15}
+            color={theme.colors.textPrimary}
+          />
         </Pressable>
 
         <Pressable
           onPress={() => handleAddBlock('paragraph')}
           style={styles.toolbarBtn}
         >
-          <Text style={{ color: theme.colors.textPrimary, fontWeight: '700' }}>
-            ¶
-          </Text>
+          <Feather name="align-left" size={16} color={theme.colors.textPrimary} />
         </Pressable>
 
         <Pressable onPress={handlePickAndUploadImage} style={styles.toolbarBtn}>
-          <Text style={{ color: theme.colors.textPrimary }}>🖼</Text>
+          <Feather name="image" size={16} color={theme.colors.textPrimary} />
         </Pressable>
 
         <Pressable onPress={handleUndo} style={styles.toolbarBtn}>
-          <Text style={{ color: theme.colors.textPrimary }}>↶</Text>
+          <Feather name="rotate-ccw" size={16} color={theme.colors.textPrimary} />
         </Pressable>
 
         <Pressable onPress={handleRedo} style={styles.toolbarBtn}>
-          <Text style={{ color: theme.colors.textPrimary }}>↷</Text>
+          <Feather name="rotate-cw" size={16} color={theme.colors.textPrimary} />
         </Pressable>
       </View>
 
@@ -1147,8 +1259,9 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
             onPress={() => setPreviewImageUrl(null)}
             style={styles.fullscreenCloseBtn}
           >
-            <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 14 }}>
-              ✕ Tutup
+            <Feather name="x" size={14} color="#FFFFFF" style={{ marginRight: 4 }} />
+            <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>
+              Tutup
             </Text>
           </Pressable>
           {previewImageUrl ? (
@@ -1189,6 +1302,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                   key={tint.hex}
                   onPress={() => {
                     setColorTint(tint.hex);
+                    scheduleSaveAfterEdit({ colorTint: tint.hex });
                     setTintPickerVisible(false);
                   }}
                   style={[
@@ -1299,6 +1413,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                     key={cat.id}
                     onPress={() => {
                       setCategoryId(cat.id);
+                      scheduleSaveAfterEdit({ categoryId: cat.id });
                       handleUpsertBadge(cat.name, selectedBadgeVariant);
                       setLabelModalVisible(false);
                     }}
@@ -1383,11 +1498,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   backBtn: {
-    padding: 6,
-  },
-  backIcon: {
-    fontSize: 20,
-    fontWeight: '700',
+    padding: 4,
   },
   topBarTitle: {
     fontSize: 16,
@@ -1426,6 +1537,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   reorderTogglePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderRadius: 14,
@@ -1463,11 +1576,9 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
   },
-  removeChipBtn: {
-    fontSize: 13,
-    fontWeight: '800',
-  },
   addLabelBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 9999,
@@ -1525,6 +1636,8 @@ const styles = StyleSheet.create({
   },
   dragHandleArea: {
     flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingVertical: 4,
   },
   dragHandleIcon: {
@@ -1541,9 +1654,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  subtleDragHintRow: {
-    marginBottom: 2,
   },
   leadCard: {
     borderRadius: 16,
@@ -1626,11 +1736,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 12,
   },
-  checklistTick: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '800',
-  },
   checklistItemInput: {
     flex: 1,
     fontSize: 13,
@@ -1671,6 +1776,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 10,
     bottom: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: 'rgba(15, 23, 42, 0.75)',
     paddingHorizontal: 10,
     paddingVertical: 4,
@@ -1725,6 +1832,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 48,
     right: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: 'rgba(255,255,255,0.2)',
     paddingHorizontal: 14,
     paddingVertical: 8,

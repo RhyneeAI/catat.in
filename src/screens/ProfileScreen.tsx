@@ -8,6 +8,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { Feather, FontAwesome5 } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import {
   computeUserNoteStats,
@@ -74,9 +75,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         ]}
       >
         <Pressable onPress={onBack} style={styles.backBtn}>
-          <Text style={[styles.backIcon, { color: theme.colors.textPrimary }]}>
-            ←
-          </Text>
+          <Feather name="chevron-left" size={24} color={theme.colors.textPrimary} />
         </Pressable>
         <Text style={[styles.topBarTitle, { color: theme.colors.textPrimary }]}>
           Profile & Settings
@@ -124,13 +123,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               { backgroundColor: theme.colors.calloutBackground },
             ]}
           >
+            <FontAwesome5
+              name="cloud"
+              size={11}
+              color={theme.colors.primaryDeep}
+              style={{ marginRight: 6 }}
+            />
             <Text
               style={[
                 styles.cloudBadgeText,
                 { color: theme.colors.primaryDeep },
               ]}
             >
-              ☁ Real-time Cloud Sync Active
+              Real-time Cloud Sync Active
             </Text>
           </View>
         </View>
@@ -305,9 +310,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             },
           ]}
         >
-          <Text style={[styles.logoutButtonText, { color: theme.colors.danger }]}>
-            ⇥ Keluar dari Akun (Logout)
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Feather name="log-out" size={16} color={theme.colors.danger} />
+            <Text style={[styles.logoutButtonText, { color: theme.colors.danger }]}>
+              Keluar dari Akun (Logout)
+            </Text>
+          </View>
         </Pressable>
       </ScrollView>
     </View>
@@ -370,6 +378,8 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   cloudBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 9999,

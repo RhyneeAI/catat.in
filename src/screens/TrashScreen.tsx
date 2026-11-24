@@ -7,6 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import {
   calculateTrashRetention,
@@ -51,9 +52,7 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
         ]}
       >
         <Pressable onPress={onBack} style={styles.backBtn}>
-          <Text style={[styles.backIcon, { color: theme.colors.textPrimary }]}>
-            ←
-          </Text>
+          <Feather name="chevron-left" size={24} color={theme.colors.textPrimary} />
         </Pressable>
         <Text style={[styles.topBarTitle, { color: theme.colors.textPrimary }]}>
           Trash
@@ -74,9 +73,17 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* Counter & Kosongkan Row */}
         <View style={styles.headerCounterRow}>
-          <Text style={[styles.counterLabel, { color: theme.colors.textSecondary }]}>
-            🗑 {trashNotes.length} CATATAN DI SAMPAH
-          </Text>
+          <View style={styles.rowCenter}>
+            <Feather
+              name="trash-2"
+              size={13}
+              color={theme.colors.textSecondary}
+              style={{ marginRight: 6 }}
+            />
+            <Text style={[styles.counterLabel, { color: theme.colors.textSecondary }]}>
+              {trashNotes.length} CATATAN DI SAMPAH
+            </Text>
+          </View>
           {trashNotes.length > 0 ? (
             <Pressable
               onPress={onEmptyTrash}
@@ -85,8 +92,14 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
                 { backgroundColor: theme.colors.dangerSurface },
               ]}
             >
+              <Feather
+                name="x-square"
+                size={12}
+                color={theme.colors.danger}
+                style={{ marginRight: 5 }}
+              />
               <Text style={[styles.emptyTrashBtnText, { color: theme.colors.danger }]}>
-                ☒ Kosongkan
+                Kosongkan
               </Text>
             </Pressable>
           ) : null}
@@ -102,9 +115,12 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
             },
           ]}
         >
-          <Text style={{ fontSize: 14, marginRight: 10, color: theme.colors.primaryDeep }}>
-            ⓘ
-          </Text>
+          <Feather
+            name="info"
+            size={15}
+            color={theme.colors.primaryDeep}
+            style={{ marginRight: 10 }}
+          />
           <Text style={[styles.retentionBannerText, { color: theme.colors.textSecondary }]}>
             Catatan di Sampah akan dihapus permanen secara otomatis setelah{' '}
             <Text style={{ fontWeight: '700', color: theme.colors.textPrimary }}>
@@ -183,6 +199,16 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
                           : { backgroundColor: 'transparent' },
                       ]}
                     >
+                      <Feather
+                        name={retention.isUrgent ? 'alert-triangle' : 'clock'}
+                        size={11}
+                        color={
+                          retention.isUrgent
+                            ? theme.colors.danger
+                            : theme.colors.textMuted
+                        }
+                        style={{ marginRight: 4 }}
+                      />
                       <Text
                         style={[
                           styles.retentionBadgeText,
@@ -193,7 +219,6 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
                           },
                         ]}
                       >
-                        {retention.isUrgent ? '⚠ ' : '⏱ '}
                         {retention.badgeText}
                       </Text>
                     </View>
@@ -211,15 +236,22 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
                 {summary.checklistItems.length > 0 ? (
                   <View style={styles.checklistWrap}>
                     {summary.checklistItems.map((item) => (
-                      <Text
-                        key={item.id}
-                        style={[
-                          styles.checklistPreviewItem,
-                          { color: theme.colors.textMuted },
-                        ]}
-                      >
-                        ☑ {item.text}
-                      </Text>
+                      <View key={item.id} style={styles.checklistPreviewRow}>
+                        <Feather
+                          name="check-square"
+                          size={12}
+                          color={theme.colors.textMuted}
+                          style={{ marginRight: 6 }}
+                        />
+                        <Text
+                          style={[
+                            styles.checklistPreviewItem,
+                            { color: theme.colors.textMuted },
+                          ]}
+                        >
+                          {item.text}
+                        </Text>
+                      </View>
                     ))}
                   </View>
                 ) : (
@@ -248,8 +280,14 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
                       }
                     />
                     <View style={styles.imageOverlayBadge}>
+                      <Feather
+                        name="image"
+                        size={11}
+                        color="#FFFFFF"
+                        style={{ marginRight: 5 }}
+                      />
                       <Text style={styles.imageOverlayText}>
-                        🖼 1 sketsa terlampir
+                        1 sketsa terlampir
                       </Text>
                     </View>
                   </View>
@@ -279,13 +317,19 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
                         { backgroundColor: theme.colors.primaryHighlight },
                       ]}
                     >
+                      <Feather
+                        name="rotate-ccw"
+                        size={12}
+                        color={theme.colors.primaryDeep}
+                        style={{ marginRight: 5 }}
+                      />
                       <Text
                         style={[
                           styles.restoreBtnText,
                           { color: theme.colors.primaryDeep },
                         ]}
                       >
-                        ↺ Pulihkan
+                        Pulihkan
                       </Text>
                     </Pressable>
 
@@ -293,9 +337,11 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
                       onPress={() => onPermanentDeleteNote(note)}
                       style={styles.deletePermBtn}
                     >
-                      <Text style={{ color: theme.colors.danger, fontSize: 15 }}>
-                        🗑
-                      </Text>
+                      <Feather
+                        name="trash-2"
+                        size={15}
+                        color={theme.colors.danger}
+                      />
                     </Pressable>
                   </View>
                 </View>
@@ -312,6 +358,10 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
+  rowCenter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   topBar: {
     height: 58,
     paddingHorizontal: 16,
@@ -321,11 +371,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   backBtn: {
-    padding: 6,
-  },
-  backIcon: {
-    fontSize: 20,
-    fontWeight: '700',
+    padding: 4,
   },
   topBarTitle: {
     fontSize: 16,
@@ -358,6 +404,8 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
   },
   emptyTrashBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 9999,
@@ -420,6 +468,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   retentionBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
@@ -442,6 +492,10 @@ const styles = StyleSheet.create({
     gap: 4,
     marginBottom: 10,
   },
+  checklistPreviewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   checklistPreviewItem: {
     fontSize: 12,
     textDecorationLine: 'line-through',
@@ -461,6 +515,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 8,
     bottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: 'rgba(15, 23, 42, 0.75)',
     paddingHorizontal: 8,
     paddingVertical: 3,
@@ -487,6 +543,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   restoreBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 9999,

@@ -9,6 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { Feather, FontAwesome5 } from '@expo/vector-icons';
 import Animated, { useAnimatedRef } from 'react-native-reanimated';
 import Sortable, { SortableGridRenderItem } from 'react-native-sortables';
 import { useTheme } from '../context/ThemeContext';
@@ -39,6 +40,14 @@ interface HomeNotesScreenProps {
   onCreateCategory: (name: string) => Promise<void>;
   onNavigateTab: (tab: 'notes' | 'compose' | 'trash' | 'profile') => void;
   userInitials?: string;
+}
+
+function getCategoryIconName(chip: string): string | null {
+  const lower = chip.toLowerCase();
+  if (lower === 'kuliah') return 'graduation-cap';
+  if (lower === 'kerja') return 'briefcase';
+  if (lower === 'pribadi') return 'user';
+  return null;
 }
 
 export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
@@ -123,16 +132,15 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
               onTap={() => onTogglePinNote(note)}
               style={styles.pinButton}
             >
-              <Text
-                style={{
-                  fontSize: 13,
-                  color: note.is_pinned
+              <FontAwesome5
+                name="thumbtack"
+                size={12}
+                color={
+                  note.is_pinned
                     ? theme.colors.primaryDeep
-                    : theme.colors.textMuted,
-                }}
-              >
-                📌
-              </Text>
+                    : theme.colors.textMuted
+                }
+              />
             </Sortable.Touchable>
           </View>
 
@@ -190,7 +198,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                     ]}
                   >
                     {item.checked ? (
-                      <Text style={styles.miniCheckmark}>✓</Text>
+                      <Feather name="check" size={9} color="#FFFFFF" />
                     ) : null}
                   </View>
                   <Text
@@ -237,20 +245,24 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
             )}
           </View>
 
-          {/* Card Footer: Timestamp + Type Indicator */}
+          {/* Card Footer: Timestamp + Monochrome Type Indicator */}
           <View style={styles.cardFooterRow}>
             <Text
               style={[styles.timestampText, { color: theme.colors.textMuted }]}
             >
               {formatRelativeTime(note.updated_at)}
             </Text>
-            <Text style={[styles.footerIcon, { color: theme.colors.textMuted }]}>
-              {summary.checklistItems.length > 0
-                ? '☑'
-                : summary.firstImage
-                ? '🖼'
-                : '📄'}
-            </Text>
+            <Feather
+              name={
+                summary.checklistItems.length > 0
+                  ? 'check-square'
+                  : summary.firstImage
+                  ? 'image'
+                  : 'file-text'
+              }
+              size={13}
+              color={theme.colors.textMuted}
+            />
           </View>
         </Sortable.Touchable>
       );
@@ -274,9 +286,6 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
           HOME<Text style={{ color: theme.colors.primary }}>NOTES</Text>
         </Text>
         <View style={styles.topBarActions}>
-          <Text style={[styles.holdHintPill, { color: theme.colors.textMuted }]}>
-            Hold kartu untuk pindah
-          </Text>
           <Pressable
             onPress={() => onNavigateTab('profile')}
             style={[
@@ -296,7 +305,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Search & Layout Toggle Bar */}
+        {/* Search & Layout Toggle Bar matching Figma 82:316 */}
         <View
           style={[
             styles.searchBar,
@@ -306,9 +315,12 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
             },
           ]}
         >
-          <Text style={[styles.searchIcon, { color: theme.colors.textMuted }]}>
-            🔍
-          </Text>
+          <Feather
+            name="search"
+            size={16}
+            color={theme.colors.textMuted}
+            style={{ marginRight: 8 }}
+          />
           <TextInput
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -323,13 +335,19 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
               { backgroundColor: theme.colors.surfaceMuted },
             ]}
           >
+            <Feather
+              name={layoutMode === 'grid' ? 'grid' : 'list'}
+              size={14}
+              color={theme.colors.primaryDeep}
+              style={{ marginRight: 5 }}
+            />
             <Text
               style={[
                 styles.layoutToggleText,
                 { color: theme.colors.primaryDeep },
               ]}
             >
-              {layoutMode === 'grid' ? '⊞ Grid' : '☰ List'}
+              {layoutMode === 'grid' ? 'Grid' : 'List'}
             </Text>
           </Pressable>
         </View>
@@ -342,6 +360,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
         >
           {categoryChips.map((chip) => {
             const active = selectedCategory === chip;
+            const iconName = getCategoryIconName(chip);
             return (
               <Pressable
                 key={chip}
@@ -358,6 +377,18 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                   },
                 ]}
               >
+                {iconName ? (
+                  <FontAwesome5
+                    name={iconName}
+                    size={11}
+                    color={
+                      active
+                        ? theme.colors.primaryDeep
+                        : theme.colors.textSecondary
+                    }
+                    style={{ marginRight: 5 }}
+                  />
+                ) : null}
                 <Text
                   style={[
                     styles.filterChipText,
@@ -384,13 +415,19 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
               },
             ]}
           >
+            <Feather
+              name="plus"
+              size={12}
+              color={theme.colors.primaryDeep}
+              style={{ marginRight: 4 }}
+            />
             <Text
               style={[
                 styles.filterChipText,
                 { color: theme.colors.primaryDeep },
               ]}
             >
-              + Kategori
+              Kategori
             </Text>
           </Pressable>
 
@@ -400,13 +437,19 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
               { backgroundColor: theme.colors.calloutBackground },
             ]}
           >
+            <FontAwesome5
+              name="cloud"
+              size={11}
+              color={theme.colors.primaryDeep}
+              style={{ marginRight: 5 }}
+            />
             <Text
               style={[
                 styles.syncedBadgeText,
                 { color: theme.colors.primaryDeep },
               ]}
             >
-              ☁ Tersinkron
+              Tersinkron
             </Text>
           </View>
         </ScrollView>
@@ -415,13 +458,18 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
         {pinned.length > 0 ? (
           <View style={styles.sectionBlock}>
             <View style={styles.sectionHeaderRow}>
+              <FontAwesome5
+                name="thumbtack"
+                size={11}
+                color={theme.colors.primaryDeep}
+              />
               <Text
                 style={[
                   styles.sectionHeaderTitle,
                   { color: theme.colors.primaryDeep },
                 ]}
               >
-                📌 PINNED
+                PINNED
               </Text>
               <View
                 style={[
@@ -554,7 +602,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
         onPress={onCreateNote}
         style={[styles.fab, { backgroundColor: theme.colors.primary }]}
       >
-        <Text style={styles.fabIcon}>+</Text>
+        <Feather name="plus" size={26} color="#FFFFFF" />
       </Pressable>
 
       {/* Bottom Navigation Bar matching Figma 82:316 */}
@@ -571,7 +619,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
           onPress={() => onNavigateTab('notes')}
           style={styles.bottomNavItem}
         >
-          <Text style={{ fontSize: 16, color: theme.colors.primary }}>☰</Text>
+          <Feather name="align-left" size={18} color={theme.colors.primary} />
           <Text
             style={[
               styles.bottomNavLabel,
@@ -586,7 +634,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
           onPress={() => onCreateNote()}
           style={styles.bottomNavItem}
         >
-          <Text style={{ fontSize: 16, color: theme.colors.textMuted }}>✎</Text>
+          <Feather name="edit-3" size={18} color={theme.colors.textMuted} />
           <Text
             style={[styles.bottomNavLabel, { color: theme.colors.textMuted }]}
           >
@@ -598,7 +646,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
           onPress={() => onNavigateTab('trash')}
           style={styles.bottomNavItem}
         >
-          <Text style={{ fontSize: 16, color: theme.colors.textMuted }}>🗑</Text>
+          <Feather name="trash-2" size={18} color={theme.colors.textMuted} />
           <Text
             style={[styles.bottomNavLabel, { color: theme.colors.textMuted }]}
           >
@@ -693,10 +741,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  holdHintPill: {
-    fontSize: 10.5,
-    fontWeight: '600',
-  },
   avatarCircle: {
     width: 34,
     height: 34,
@@ -722,17 +766,15 @@ const styles = StyleSheet.create({
     height: 48,
     marginBottom: 12,
   },
-  searchIcon: {
-    fontSize: 14,
-    marginRight: 8,
-  },
   searchInput: {
     flex: 1,
     fontSize: 13,
   },
   layoutToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 6,
     borderRadius: 12,
     marginLeft: 8,
   },
@@ -747,7 +789,9 @@ const styles = StyleSheet.create({
     paddingBottom: 16,
   },
   filterChip: {
-    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 13,
     paddingVertical: 7,
     borderRadius: 9999,
     borderWidth: 1,
@@ -757,6 +801,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   syncedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 9999,
@@ -771,7 +817,7 @@ const styles = StyleSheet.create({
   sectionHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
     marginBottom: 10,
   },
   sectionHeaderTitle: {
@@ -807,7 +853,7 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   pinButton: {
-    padding: 2,
+    padding: 3,
   },
   categoryBadgeRow: {
     flexDirection: 'row',
@@ -838,18 +884,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   miniCheckbox: {
-    width: 13,
-    height: 13,
+    width: 14,
+    height: 14,
     borderRadius: 3,
     borderWidth: 1.2,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 6,
-  },
-  miniCheckmark: {
-    color: '#FFFFFF',
-    fontSize: 8,
-    fontWeight: '800',
   },
   checklistText: {
     flex: 1,
@@ -871,9 +912,6 @@ const styles = StyleSheet.create({
   },
   timestampText: {
     fontSize: 10.5,
-  },
-  footerIcon: {
-    fontSize: 12,
   },
   emptyStateBox: {
     borderRadius: 18,
@@ -903,12 +941,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.35,
     shadowRadius: 10,
     elevation: 5,
-  },
-  fabIcon: {
-    color: '#FFFFFF',
-    fontSize: 28,
-    fontWeight: '600',
-    lineHeight: 30,
   },
   bottomNav: {
     position: 'absolute',
