@@ -56,6 +56,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
 }) => {
   const { theme, mode } = useTheme();
   const scrollableRef = useAnimatedRef<Animated.ScrollView>();
+  const keyExtractor = useCallback((item: Note) => item.id, []);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('Semua');
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
@@ -441,13 +442,24 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
             <Sortable.Grid
               columns={layoutMode === 'grid' ? 2 : 1}
               data={pinned}
-              keyExtractor={(item) => item.id}
+              keyExtractor={keyExtractor}
               renderItem={renderNoteCard}
               rowGap={12}
               columnGap={12}
-              dragActivationDelay={220}
+              dragActivationDelay={200}
+              reorderTriggerOrigin="touch"
               activeItemScale={1.03}
+              inactiveItemOpacity={0.75}
               activeItemShadowOpacity={0.18}
+              showDropIndicator
+              dropIndicatorStyle={{
+                backgroundColor: 'rgba(14, 165, 233, 0.12)',
+                borderColor: theme.colors.primary,
+                borderRadius: 18,
+                borderStyle: 'dashed',
+                borderWidth: 2,
+                flex: 1,
+              }}
               scrollableRef={scrollableRef}
               onDragEnd={({ data }) => onReorderSectionNotes('pinned', data)}
             />
@@ -512,13 +524,24 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
             <Sortable.Grid
               columns={layoutMode === 'grid' ? 2 : 1}
               data={others}
-              keyExtractor={(item) => item.id}
+              keyExtractor={keyExtractor}
               renderItem={renderNoteCard}
               rowGap={12}
               columnGap={12}
-              dragActivationDelay={220}
+              dragActivationDelay={200}
+              reorderTriggerOrigin="touch"
               activeItemScale={1.03}
+              inactiveItemOpacity={0.75}
               activeItemShadowOpacity={0.18}
+              showDropIndicator
+              dropIndicatorStyle={{
+                backgroundColor: 'rgba(14, 165, 233, 0.12)',
+                borderColor: theme.colors.primary,
+                borderRadius: 18,
+                borderStyle: 'dashed',
+                borderWidth: 2,
+                flex: 1,
+              }}
               scrollableRef={scrollableRef}
               onDragEnd={({ data }) => onReorderSectionNotes('others', data)}
             />

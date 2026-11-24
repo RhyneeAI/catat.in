@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image,
   Modal,
@@ -98,25 +98,39 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
   }>({ bold: false, italic: false, underline: false });
   const [history, setHistory] = useState<NoteBlock[][]>([note.content]);
   const [historyIndex, setHistoryIndex] = useState<number>(0);
+  const historyRef = useRef<NoteBlock[][]>([note.content]);
+  const historyIndexRef = useRef<number>(0);
+  const isInitialMountRef = useRef<boolean>(true);
+  const noteRef = useRef<Note>(note);
+  noteRef.current = note;
 
   const wordCount = useMemo(
     () => calculateWordCount(title, blocks),
     [title, blocks]
   );
 
-  const pushBlocksWithHistory = (nextBlocks: NoteBlock[]) => {
+  const keyExtractor = useCallback((item: NoteBlock) => item.id, []);
+
+  const pushBlocksWithHistory = useCallback((nextBlocks: NoteBlock[]) => {
     setBlocks(nextBlocks);
-    const sliced = history.slice(0, historyIndex + 1);
-    setHistory([...sliced, nextBlocks]);
+    const sliced = historyRef.current.slice(0, historyIndexRef.current + 1);
+    const nextHistory = [...sliced, nextBlocks];
+    historyRef.current = nextHistory;
+    historyIndexRef.current = sliced.length;
+    setHistory(nextHistory);
     setHistoryIndex(sliced.length);
-  };
+  }, []);
 
   // Debounced autosave matching "Tersimpan otomatis" pill in Figma 82:3
   useEffect(() => {
+    if (isInitialMountRef.current) {
+      isInitialMountRef.current = false;
+      return;
+    }
     setSaveStatus('saving');
     const timer = setTimeout(async () => {
       await onSaveNote({
-        ...note,
+        ...noteRef.current,
         title,
         content: blocks,
         labels,
@@ -129,7 +143,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
       setSaveStatus('saved');
     }, 500);
     return () => clearTimeout(timer);
-  }, [title, blocks, labels, categoryId, isPinned, colorTint]);
+  }, [title, blocks, labels, categoryId, isPinned, colorTint, onSaveNote]);
 
   const handleToggleChecklistItem = (blockId: string, itemId: string) => {
     const next = toggleChecklistItemInBlocks(blocks, blockId, itemId);
@@ -284,16 +298,18 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
   const handleUndo = () => {
     if (historyIndex > 0) {
       const prevIdx = historyIndex - 1;
+      historyIndexRef.current = prevIdx;
       setHistoryIndex(prevIdx);
-      setBlocks(history[prevIdx]);
+      setBlocks(historyRef.current[prevIdx]);
     }
   };
 
   const handleRedo = () => {
     if (historyIndex < history.length - 1) {
       const nextIdx = historyIndex + 1;
+      historyIndexRef.current = nextIdx;
       setHistoryIndex(nextIdx);
-      setBlocks(history[nextIdx]);
+      setBlocks(historyRef.current[nextIdx]);
     }
   };
 
@@ -527,15 +543,29 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
         <Sortable.Grid
           columns={1}
           data={blocks}
-          keyExtractor={(item) => item.id}
+          keyExtractor={keyExtractor}
           customHandle
-          dragActivationDelay={150}
+          dragActivationDelay={140}
+          enableActiveItemSnap={false}
+          reorderTriggerOrigin="touch"
           activeItemScale={1.02}
-          activeItemShadowOpacity={0.18}
+          inactiveItemOpacity={0.7}
+          activeItemShadowOpacity={0.2}
+          showDropIndicator
+          dropIndicatorStyle={{
+            backgroundColor: 'rgba(14, 165, 233, 0.12)',
+            borderColor: theme.colors.primary,
+            borderRadius: 16,
+            borderStyle: 'dashed',
+            borderWidth: 2,
+            flex: 1,
+          }}
           rowGap={10}
           scrollableRef={scrollableRef}
-          autoAdjustOffsetDuringDrag
-          onDragEnd={({ data }) => pushBlocksWithHistory(data)}
+          onDragEnd={useCallback(
+            ({ data }: { data: NoteBlock[] }) => pushBlocksWithHistory(data),
+            [pushBlocksWithHistory]
+          )}
           renderItem={useCallback<SortableGridRenderItem<NoteBlock>>(
             ({ item: block, index }) => {
               let innerContent: React.ReactNode;
