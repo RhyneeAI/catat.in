@@ -137,6 +137,10 @@ export interface Translations {
     languageTitle: string;
     languageDesc: string;
     logout: string;
+    avatarPreviewTitle: string;
+    avatarPreviewDesc: string;
+    avatarRepick: string;
+    avatarSave: string;
   };
 }
 
@@ -278,6 +282,11 @@ export const translations: Record<AppLanguage, Translations> = {
       languageTitle: 'Preferensi Bahasa',
       languageDesc: 'Pilih bahasa tampilan aplikasi',
       logout: 'Keluar Akun',
+      avatarPreviewTitle: 'Pratinjau Foto Profil',
+      avatarPreviewDesc:
+        'Pastikan hasil potongan foto sudah sesuai sebelum disimpan.',
+      avatarRepick: 'Pilih Ulang',
+      avatarSave: 'Simpan Foto',
     },
   },
   en: {
@@ -417,6 +426,11 @@ export const translations: Record<AppLanguage, Translations> = {
       languageTitle: 'Language Preference',
       languageDesc: 'Choose application display language',
       logout: 'Keluar Akun',
+      avatarPreviewTitle: 'Profile Photo Preview',
+      avatarPreviewDesc:
+        'Make sure the cropped photo looks right before saving.',
+      avatarRepick: 'Choose Again',
+      avatarSave: 'Save Photo',
     },
   },
 };

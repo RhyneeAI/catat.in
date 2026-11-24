@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Modal,
   ScrollView,
   StyleSheet,
   Switch,
@@ -53,6 +54,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [isEditingName, setIsEditingName] = useState(false);
   const [savingName, setSavingName] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [pendingAvatar, setPendingAvatar] =
+    useState<ImagePicker.ImagePickerAsset | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const stats = computeUserNoteStats(activeNotes, trashNotes, categories);
@@ -99,34 +102,41 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     if (result.canceled || !result.assets?.[0]) {
       return;
     }
-    const asset = result.assets[0];
-    const ext = asset.mimeType?.split('/')[1] || 'jpg';
-    const fileName = asset.fileName || `avatar_${Date.now()}.${ext}`;
+    setPendingAvatar(result.assets[0]);
+  };
+
+  const handleConfirmUploadAvatar = async () => {
+    if (!pendingAvatar || uploadingAvatar) {
+      return;
+    }
+    const ext = pendingAvatar.mimeType?.split('/')[1] || 'jpg';
+    const fileName = pendingAvatar.fileName || `avatar_${Date.now()}.${ext}`;
 
     setUploadingAvatar(true);
     try {
       let fileBody: Uint8Array | ArrayBuffer;
-      if (asset.base64) {
-        fileBody = decodeBase64ToUint8Array(asset.base64);
+      if (pendingAvatar.base64) {
+        fileBody = decodeBase64ToUint8Array(pendingAvatar.base64);
       } else {
-        const res = await fetch(asset.uri);
+        const res = await fetch(pendingAvatar.uri);
         fileBody = await res.arrayBuffer();
       }
       const publicUrl = await uploadProfileAvatar(
         profile.id,
         fileName,
         fileBody,
-        asset.mimeType || 'image/jpeg'
+        pendingAvatar.mimeType || 'image/jpeg'
       );
       const updated = await updateUserProfile(profile.id, {
         avatar_url: publicUrl,
       });
       setAvatarUrl(publicUrl);
+      setPendingAvatar(null);
       onProfileUpdated({ ...updated, email: profile.email });
       setFeedback(t.profile.profileSaved);
     } catch (err: unknown) {
       setFeedback(
-        err instanceof Error ? err.message : 'Gagal mengganti foto profil.'
+        err instanceof Error ? err.message : 'Failed to update profile photo.'
       );
     } finally {
       setUploadingAvatar(false);
@@ -478,6 +488,118 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </View>
         </Animated.View>
       </ScrollView>
+
+      {/* Cropped Avatar Preview & Explicit Save Confirmation Modal */}
+      <Modal
+        visible={Boolean(pendingAvatar)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!uploadingAvatar) setPendingAvatar(null);
+        }}
+      >
+        <View style={styles.previewBackdrop}>
+          <View
+            style={[
+              styles.previewCard,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            <Text
+              style={[styles.previewTitle, { color: theme.colors.textPrimary }]}
+            >
+              {t.profile.avatarPreviewTitle}
+            </Text>
+            <Text
+              style={[
+                styles.previewDesc,
+                { color: theme.colors.textSecondary },
+              ]}
+            >
+              {t.profile.avatarPreviewDesc}
+            </Text>
+
+            {pendingAvatar ? (
+              <View
+                style={[
+                  styles.previewCircleWrap,
+                  { borderColor: theme.colors.primary },
+                ]}
+              >
+                <Image
+                  source={{ uri: pendingAvatar.uri }}
+                  style={styles.previewCircleImage}
+                  resizeMode="cover"
+                />
+              </View>
+            ) : null}
+
+            <View style={styles.previewActions}>
+              <ScalePressable
+                onPress={() => {
+                  if (!uploadingAvatar) setPendingAvatar(null);
+                }}
+                style={[
+                  styles.previewSecondaryBtn,
+                  { backgroundColor: theme.colors.surfaceMuted },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.previewSecondaryText,
+                    { color: theme.colors.textSecondary },
+                  ]}
+                >
+                  {t.common.cancel}
+                </Text>
+              </ScalePressable>
+
+              <ScalePressable
+                onPress={() => {
+                  if (uploadingAvatar) return;
+                  setPendingAvatar(null);
+                  void handlePickAvatar();
+                }}
+                style={[
+                  styles.previewSecondaryBtn,
+                  { backgroundColor: theme.colors.primaryHighlight },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.previewSecondaryText,
+                    { color: theme.colors.primaryDeep },
+                  ]}
+                >
+                  {t.profile.avatarRepick}
+                </Text>
+              </ScalePressable>
+
+              <ScalePressable
+                onPress={handleConfirmUploadAvatar}
+                style={[
+                  styles.previewSaveBtn,
+                  {
+                    backgroundColor: theme.colors.primary,
+                    opacity: uploadingAvatar ? 0.7 : 1,
+                  },
+                ]}
+              >
+                {uploadingAvatar ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.previewSaveText}>
+                    {t.profile.avatarSave}
+                  </Text>
+                )}
+              </ScalePressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -668,6 +790,74 @@ const styles = StyleSheet.create({
   },
   langBtnText: {
     fontSize: 12,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  previewBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.6)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  previewCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 20,
+    alignItems: 'center',
+  },
+  previewTitle: {
+    fontSize: 16,
+    fontFamily: FONT_FAMILIES.extrabold,
+    marginBottom: 4,
+    textAlign: 'center',
+  },
+  previewDesc: {
+    fontSize: 12.5,
+    fontFamily: FONT_FAMILIES.regular,
+    textAlign: 'center',
+    lineHeight: 18,
+    marginBottom: 18,
+  },
+  previewCircleWrap: {
+    width: 124,
+    height: 124,
+    borderRadius: 62,
+    borderWidth: 3,
+    overflow: 'hidden',
+    marginBottom: 20,
+  },
+  previewCircleImage: {
+    width: '100%',
+    height: '100%',
+  },
+  previewActions: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    width: '100%',
+  },
+  previewSecondaryBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewSecondaryText: {
+    fontSize: 12.5,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  previewSaveBtn: {
+    minWidth: 104,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewSaveText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
     fontFamily: FONT_FAMILIES.bold,
   },
 });
