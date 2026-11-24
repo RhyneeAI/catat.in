@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "CATAT.IN",
+    "slug": "catat-in",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "catatin",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.catatin.app"
+    },
+    "android": {
+      "package": "com.catatin.app"
+    }
+  }
+}
