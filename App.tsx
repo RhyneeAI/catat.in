@@ -39,6 +39,7 @@ import {
   fetchCategories,
   fetchTrashNotes,
   filterAndSplitNotes,
+  formatDefaultNoteTitle,
   loadPersistedNoteOrder,
   moveNoteToTrash,
   permanentlyDeleteNote,
@@ -191,23 +192,8 @@ const MainShell: React.FC = () => {
   const handleCreateNewNote = async () => {
     const created = await saveNote({
       user_id: userId,
-      title: 'Catatan Baru',
-      content: [
-        {
-          id: `lead-${Date.now()}`,
-          type: 'lead',
-          title: 'Fokus Utama',
-          content: 'Tulis ringkasan atau ide utama catatan di sini...',
-        },
-        {
-          id: `chk-${Date.now()}`,
-          type: 'checklist',
-          title: 'Milestone Progress',
-          items: [
-            { id: `item-${Date.now()}`, text: 'Langkah pertama', checked: false },
-          ],
-        },
-      ],
+      title: formatDefaultNoteTitle(new Date(), language),
+      content: [],
       labels: ['Kuliah'],
       color_tint: '#FFFFFF',
       is_pinned: false,
@@ -241,6 +227,7 @@ const MainShell: React.FC = () => {
                 layoutMode={layoutMode}
                 isLoading={isLoadingData}
                 userInitials={initials}
+                avatarUrl={profile?.avatar_url}
                 onToggleLayoutMode={() =>
                   setLayoutMode((prev) => (prev === 'grid' ? 'list' : 'grid'))
                 }
@@ -304,6 +291,7 @@ const MainShell: React.FC = () => {
                 trashNotes={trashNotes}
                 isLoading={isLoadingData}
                 userInitials={initials}
+                avatarUrl={profile?.avatar_url}
                 onBack={pop}
                 onNavigateProfile={() => push({ name: 'profile' })}
                 onRestoreNote={async (noteId) => {

@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import {
+  ActivityIndicator,
+  Image,
   ScrollView,
   StyleSheet,
   Switch,
@@ -8,14 +10,17 @@ import {
   View,
 } from 'react-native';
 import { Feather, FontAwesome5 } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { ScalePressable } from '../components/ScalePressable';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
+import { decodeBase64ToUint8Array } from '../services/notesService';
 import {
   computeUserNoteStats,
   getInitials,
   updateUserProfile,
+  uploadProfileAvatar,
 } from '../services/profileService';
 import { FONT_FAMILIES } from '../theme/theme';
 import { Category, Note, UserProfile } from '../types/models';
@@ -42,33 +47,95 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const { theme, mode, toggleTheme } = useTheme();
   const { language, setLanguage, t } = useLanguage();
   const [fullName, setFullName] = useState(profile.full_name || '');
-  const [saving, setSaving] = useState(false);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(
+    profile.avatar_url || null
+  );
+  const [isEditingName, setIsEditingName] = useState(false);
+  const [savingName, setSavingName] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const stats = computeUserNoteStats(activeNotes, trashNotes, categories);
   const initials = getInitials(fullName || profile.email);
 
-  const handleSaveProfile = async () => {
-    setSaving(true);
+  const handleAutoSaveName = async () => {
+    setIsEditingName(false);
+    const trimmed = fullName.trim() || 'Pengguna CATAT.IN';
+    if (trimmed === (profile.full_name || '')) {
+      return;
+    }
+    setSavingName(true);
     setFeedback(null);
     try {
       const updated = await updateUserProfile(profile.id, {
-        full_name: fullName.trim() || 'Pengguna CATAT.IN',
+        full_name: trimmed,
       });
+      setFullName(trimmed);
       onProfileUpdated({ ...updated, email: profile.email });
       setFeedback(t.profile.profileSaved);
     } catch (err: unknown) {
       setFeedback(
-        err instanceof Error ? err.message : 'Gagal memperbarui profil.'
+        err instanceof Error ? err.message : 'Gagal memperbarui nama.'
       );
     } finally {
-      setSaving(false);
+      setSavingName(false);
+    }
+  };
+
+  const handlePickAvatar = async () => {
+    setFeedback(null);
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      setFeedback('Izin galeri diperlukan untuk mengganti foto profil.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.8,
+      base64: true,
+    });
+    if (result.canceled || !result.assets?.[0]) {
+      return;
+    }
+    const asset = result.assets[0];
+    const ext = asset.mimeType?.split('/')[1] || 'jpg';
+    const fileName = asset.fileName || `avatar_${Date.now()}.${ext}`;
+
+    setUploadingAvatar(true);
+    try {
+      let fileBody: Uint8Array | ArrayBuffer;
+      if (asset.base64) {
+        fileBody = decodeBase64ToUint8Array(asset.base64);
+      } else {
+        const res = await fetch(asset.uri);
+        fileBody = await res.arrayBuffer();
+      }
+      const publicUrl = await uploadProfileAvatar(
+        profile.id,
+        fileName,
+        fileBody,
+        asset.mimeType || 'image/jpeg'
+      );
+      const updated = await updateUserProfile(profile.id, {
+        avatar_url: publicUrl,
+      });
+      setAvatarUrl(publicUrl);
+      onProfileUpdated({ ...updated, email: profile.email });
+      setFeedback(t.profile.profileSaved);
+    } catch (err: unknown) {
+      setFeedback(
+        err instanceof Error ? err.message : 'Gagal mengganti foto profil.'
+      );
+    } finally {
+      setUploadingAvatar(false);
     }
   };
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-      {/* Top App Bar */}
+      {/* Top App Bar with Logout on the Right */}
       <View
         style={[
           styles.topBar,
@@ -84,11 +151,22 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         <Text style={[styles.topBarTitle, { color: theme.colors.textPrimary }]}>
           {t.profile.title}
         </Text>
-        <View style={{ width: 32 }} />
+        <ScalePressable
+          onPress={onLogout}
+          style={[
+            styles.navbarLogoutBtn,
+            { backgroundColor: theme.colors.dangerSurface },
+          ]}
+        >
+          <Feather name="log-out" size={13} color={theme.colors.danger} />
+          <Text style={[styles.navbarLogoutText, { color: theme.colors.danger }]}>
+            {t.profile.logout}
+          </Text>
+        </ScalePressable>
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        {/* Hero Profile Card */}
+        {/* Hero Profile Card with Editable Avatar + Inline Pencil Name Edit */}
         <Animated.View
           entering={FadeInDown.duration(260)}
           style={[
@@ -99,25 +177,103 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             },
           ]}
         >
-          <View
-            style={[
-              styles.avatarLarge,
-              { backgroundColor: theme.colors.primaryHighlight },
-            ]}
-          >
-            <Text
+          <ScalePressable onPress={handlePickAvatar} style={styles.avatarWrap}>
+            <View
               style={[
-                styles.avatarLargeText,
-                { color: theme.colors.primaryDeep },
+                styles.avatarLarge,
+                { backgroundColor: theme.colors.primaryHighlight },
               ]}
             >
-              {initials}
-            </Text>
-          </View>
+              {uploadingAvatar ? (
+                <ActivityIndicator color={theme.colors.primaryDeep} />
+              ) : avatarUrl ? (
+                <Image
+                  source={{ uri: avatarUrl }}
+                  style={styles.avatarImage}
+                  resizeMode="cover"
+                />
+              ) : (
+                <Text
+                  style={[
+                    styles.avatarLargeText,
+                    { color: theme.colors.primaryDeep },
+                  ]}
+                >
+                  {initials}
+                </Text>
+              )}
+            </View>
+            <View
+              style={[
+                styles.avatarCameraBadge,
+                {
+                  backgroundColor: theme.colors.primary,
+                  borderColor: theme.colors.surface,
+                },
+              ]}
+            >
+              <Feather name="camera" size={12} color="#FFFFFF" />
+            </View>
+          </ScalePressable>
 
-          <Text style={[styles.profileName, { color: theme.colors.textPrimary }]}>
-            {fullName || 'Pengguna CATAT.IN'}
-          </Text>
+          {/* Inline Editable Full Name with Pencil Icon */}
+          {isEditingName ? (
+            <View style={styles.inlineNameEditRow}>
+              <TextInput
+                value={fullName}
+                onChangeText={setFullName}
+                autoFocus
+                returnKeyType="done"
+                onBlur={handleAutoSaveName}
+                onSubmitEditing={handleAutoSaveName}
+                placeholder={t.profile.fullName}
+                placeholderTextColor={theme.colors.textMuted}
+                style={[
+                  styles.inlineNameInput,
+                  {
+                    backgroundColor: theme.colors.surfaceMuted,
+                    color: theme.colors.textPrimary,
+                    borderColor: theme.colors.primary,
+                  },
+                ]}
+              />
+              <ScalePressable
+                onPress={handleAutoSaveName}
+                style={[
+                  styles.inlineSaveIconBtn,
+                  { backgroundColor: theme.colors.primary },
+                ]}
+              >
+                <Feather name="check" size={15} color="#FFFFFF" />
+              </ScalePressable>
+            </View>
+          ) : (
+            <View style={styles.inlineNameRow}>
+              <Text
+                style={[styles.profileName, { color: theme.colors.textPrimary }]}
+              >
+                {fullName || 'Pengguna CATAT.IN'}
+              </Text>
+              <ScalePressable
+                onPress={() => setIsEditingName(true)}
+                style={[
+                  styles.pencilEditBtn,
+                  { backgroundColor: theme.colors.surfaceMuted },
+                ]}
+              >
+                {savingName ? (
+                  <ActivityIndicator size="small" color={theme.colors.primary} />
+                ) : (
+                  <Feather
+                    name="edit-2"
+                    size={13}
+                    color={theme.colors.primaryDeep}
+                  />
+                )}
+              </ScalePressable>
+            </View>
+          )}
+
           <Text style={[styles.profileEmail, { color: theme.colors.textMuted }]}>
             {profile.email || 'user@catat.in'}
           </Text>
@@ -143,12 +299,23 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               {t.profile.cloudActive}
             </Text>
           </View>
+
+          {feedback ? (
+            <Text
+              style={[
+                styles.feedbackText,
+                { color: theme.colors.primaryDeep },
+              ]}
+            >
+              {feedback}
+            </Text>
+          ) : null}
         </Animated.View>
 
-        {/* Note Statistics Grid */}
+        {/* Simplified 2-Card Statistics: Catatan Aktif & Di Sampah */}
         <Animated.View
           entering={FadeInDown.delay(60).duration(260)}
-          style={styles.statsGrid}
+          style={styles.statsRow}
         >
           <View
             style={[
@@ -176,40 +343,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               },
             ]}
           >
-            <Text style={[styles.statValue, { color: theme.colors.primaryDeep }]}>
-              {stats.pinnedCount}
-            </Text>
-            <Text style={[styles.statLabel, { color: theme.colors.textSecondary }]}>
-              {t.profile.pinnedNotes}
-            </Text>
-          </View>
-
-          <View
-            style={[
-              styles.statCard,
-              {
-                backgroundColor: theme.colors.surface,
-                borderColor: theme.colors.border,
-              },
-            ]}
-          >
-            <Text style={[styles.statValue, { color: theme.colors.textPrimary }]}>
-              {stats.categoryCount}
-            </Text>
-            <Text style={[styles.statLabel, { color: theme.colors.textSecondary }]}>
-              {t.profile.categories}
-            </Text>
-          </View>
-
-          <View
-            style={[
-              styles.statCard,
-              {
-                backgroundColor: theme.colors.surface,
-                borderColor: theme.colors.border,
-              },
-            ]}
-          >
             <Text style={[styles.statValue, { color: theme.colors.danger }]}>
               {stats.trashCount}
             </Text>
@@ -219,66 +352,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </View>
         </Animated.View>
 
-        {/* Edit Profile Information */}
-        <Animated.View
-          entering={FadeInDown.delay(100).duration(260)}
-          style={[
-            styles.sectionCard,
-            {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
-            },
-          ]}
-        >
-          <Text style={[styles.sectionTitle, { color: theme.colors.textPrimary }]}>
-            {t.profile.accountInfo}
-          </Text>
-
-          {feedback ? (
-            <Text
-              style={[
-                styles.feedbackText,
-                { color: theme.colors.primaryDeep },
-              ]}
-            >
-              {feedback}
-            </Text>
-          ) : null}
-
-          <Text style={[styles.fieldLabel, { color: theme.colors.textSecondary }]}>
-            {t.profile.fullName}
-          </Text>
-          <TextInput
-            value={fullName}
-            onChangeText={setFullName}
-            placeholder={t.profile.fullName}
-            placeholderTextColor={theme.colors.textMuted}
-            style={[
-              styles.input,
-              {
-                backgroundColor: theme.colors.surfaceMuted,
-                color: theme.colors.textPrimary,
-              },
-            ]}
-          />
-
-          <ScalePressable
-            onPress={handleSaveProfile}
-            disabled={saving}
-            style={[
-              styles.saveBtn,
-              { backgroundColor: theme.colors.primary },
-            ]}
-          >
-            <Text style={styles.saveBtnText}>
-              {saving ? t.profile.saving : t.profile.saveChanges}
-            </Text>
-          </ScalePressable>
-        </Animated.View>
-
         {/* Language Preference Card (EN / ID) */}
         <Animated.View
-          entering={FadeInDown.delay(140).duration(260)}
+          entering={FadeInDown.delay(110).duration(260)}
           style={[
             styles.sectionCard,
             {
@@ -361,7 +437,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
         {/* Theme Appearance Card (Light / Dark Mode) */}
         <Animated.View
-          entering={FadeInDown.delay(180).duration(260)}
+          entering={FadeInDown.delay(150).duration(260)}
           style={[
             styles.sectionCard,
             {
@@ -401,25 +477,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             />
           </View>
         </Animated.View>
-
-        {/* Logout Card */}
-        <ScalePressable
-          onPress={onLogout}
-          style={[
-            styles.logoutButton,
-            {
-              backgroundColor: theme.colors.dangerSurface,
-              borderColor: theme.colors.danger,
-            },
-          ]}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Feather name="log-out" size={16} color={theme.colors.danger} />
-            <Text style={[styles.logoutButtonText, { color: theme.colors.danger }]}>
-              {t.profile.logout}
-            </Text>
-          </View>
-        </ScalePressable>
       </ScrollView>
     </View>
   );
@@ -431,7 +488,7 @@ const styles = StyleSheet.create({
   },
   topBar: {
     height: 58,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -442,6 +499,18 @@ const styles = StyleSheet.create({
   },
   topBarTitle: {
     fontSize: 16,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  navbarLogoutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 9999,
+  },
+  navbarLogoutText: {
+    fontSize: 11.5,
     fontFamily: FONT_FAMILIES.bold,
   },
   scrollContent: {
@@ -455,22 +524,77 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 16,
   },
-  avatarLarge: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
+  avatarWrap: {
+    position: 'relative',
     marginBottom: 12,
   },
+  avatarLarge: {
+    width: 82,
+    height: 82,
+    borderRadius: 41,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
+  },
   avatarLargeText: {
-    fontSize: 24,
+    fontSize: 26,
     fontFamily: FONT_FAMILIES.extrabold,
+  },
+  avatarCameraBadge: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inlineNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 4,
+  },
+  inlineNameEditRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6,
+    width: '85%',
+  },
+  inlineNameInput: {
+    flex: 1,
+    height: 40,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontSize: 15,
+    fontFamily: FONT_FAMILIES.semibold,
+    textAlign: 'center',
+  },
+  inlineSaveIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pencilEditBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   profileName: {
     fontSize: 18,
     fontFamily: FONT_FAMILIES.extrabold,
-    marginBottom: 2,
   },
   profileEmail: {
     fontSize: 12.5,
@@ -488,27 +612,31 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontFamily: FONT_FAMILIES.bold,
   },
-  statsGrid: {
+  feedbackText: {
+    fontSize: 12,
+    fontFamily: FONT_FAMILIES.semibold,
+    marginTop: 10,
+  },
+  statsRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     justifyContent: 'space-between',
-    rowGap: 10,
+    gap: 12,
     marginBottom: 16,
   },
   statCard: {
-    width: '48.5%',
+    flex: 1,
     borderRadius: 16,
     borderWidth: 1,
-    padding: 14,
+    padding: 16,
     alignItems: 'center',
   },
   statValue: {
-    fontSize: 22,
+    fontSize: 24,
     fontFamily: FONT_FAMILIES.extrabold,
     marginBottom: 2,
   },
   statLabel: {
-    fontSize: 11.5,
+    fontSize: 12,
     fontFamily: FONT_FAMILIES.semibold,
   },
   sectionCard: {
@@ -521,35 +649,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontFamily: FONT_FAMILIES.extrabold,
     marginBottom: 12,
-  },
-  feedbackText: {
-    fontSize: 12,
-    fontFamily: FONT_FAMILIES.semibold,
-    marginBottom: 10,
-  },
-  fieldLabel: {
-    fontSize: 12,
-    fontFamily: FONT_FAMILIES.semibold,
-    marginBottom: 6,
-  },
-  input: {
-    height: 44,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    fontSize: 13,
-    fontFamily: FONT_FAMILIES.regular,
-    marginBottom: 12,
-  },
-  saveBtn: {
-    height: 42,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  saveBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontFamily: FONT_FAMILIES.bold,
   },
   preferenceRow: {
     flexDirection: 'row',
@@ -570,17 +669,5 @@ const styles = StyleSheet.create({
   langBtnText: {
     fontSize: 12,
     fontFamily: FONT_FAMILIES.bold,
-  },
-  logoutButton: {
-    height: 48,
-    borderRadius: 14,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 4,
-  },
-  logoutButtonText: {
-    fontSize: 13.5,
-    fontFamily: FONT_FAMILIES.extrabold,
   },
 });

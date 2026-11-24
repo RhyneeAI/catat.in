@@ -13,6 +13,18 @@ export interface TextFormatting {
   underline?: boolean;
 }
 
+export interface TextColorSpan {
+  start: number;
+  end: number;
+  color: string;
+}
+
+export type NotePatternId =
+  | 'mosaic-sky'
+  | 'mosaic-warm'
+  | 'texture-dots'
+  | 'texture-grid';
+
 export interface ChecklistItem {
   id: string;
   text: string;
@@ -56,6 +68,7 @@ export interface HeadingBlock {
   type: 'heading';
   level?: 2 | 3;
   content: string;
+  textColor?: string;
 }
 
 export interface ParagraphBlock {
@@ -63,6 +76,13 @@ export interface ParagraphBlock {
   type: 'paragraph';
   content: string;
   format?: TextFormatting;
+  textColor?: string;
+  spans?: TextColorSpan[];
+}
+
+export interface NoteHistoryState {
+  entries: NoteBlock[][];
+  index: number;
 }
 
 export interface BulletsBlock {

@@ -73,6 +73,11 @@ export interface Translations {
     editedAt: string;
     words: string;
     hint: string;
+    dragToast: string;
+    textColorTitle: string;
+    textColorHint: string;
+    solidColorsTab: string;
+    mosaicTextureTab: string;
     titlePlaceholder: string;
     paragraphPlaceholder: string;
     headingPlaceholder: string;
@@ -197,7 +202,12 @@ export const translations: Record<AppLanguage, Translations> = {
       labelBtn: 'Label',
       editedAt: 'Diedit',
       words: 'kata',
-      hint: 'Ketuk badge untuk ganti warna • Hold bar blok untuk geser bebas',
+      hint: 'Ketuk badge untuk ganti warna',
+      dragToast: 'Lepas di urutan mana saja yang kamu mau',
+      textColorTitle: 'Warna Teks (MS Word Style)',
+      textColorHint: 'Pilih/blok teks lalu ketuk warna, atau terapkan ke seluruh blok',
+      solidColorsTab: 'Warna Solid',
+      mosaicTextureTab: 'Mozaic & Texture',
       titlePlaceholder: 'Judul Catatan...',
       paragraphPlaceholder: 'Tulis paragraf catatan...',
       headingPlaceholder: 'Sub-judul...',
@@ -321,7 +331,12 @@ export const translations: Record<AppLanguage, Translations> = {
       labelBtn: 'Label',
       editedAt: 'Edited',
       words: 'words',
-      hint: 'Tap badge to switch color • Hold block bar to freely reorder',
+      hint: 'Tap badge to switch color',
+      dragToast: 'Drop at any order you want',
+      textColorTitle: 'Text Color (MS Word Style)',
+      textColorHint: 'Highlight text then pick a color, or apply to the whole block',
+      solidColorsTab: 'Solid Colors',
+      mosaicTextureTab: 'Mosaic & Texture',
       titlePlaceholder: 'Note Title...',
       paragraphPlaceholder: 'Write note paragraph...',
       headingPlaceholder: 'Subheading...',

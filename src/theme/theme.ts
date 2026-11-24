@@ -1,5 +1,5 @@
 import { StorageAdapter, createAdaptiveStorage } from '../services/supabaseClient';
-import { BadgeVariant, ThemeMode } from '../types/models';
+import { BadgeVariant, NotePatternId, ThemeMode } from '../types/models';
 
 export interface ThemeColors {
   background: string;
@@ -144,6 +144,92 @@ export const NOTE_COLOR_TINTS = [
   { label: 'Rose Quartz', hex: '#FCE7F3', darkHex: '#500724' },
 ];
 
+export interface NotePatternOption {
+  id: NotePatternId;
+  value: string;
+  label: string;
+  baseLight: string;
+  baseDark: string;
+  accentLight: string;
+  accentDark: string;
+  secondaryLight: string;
+  secondaryDark: string;
+  kind: 'mosaic' | 'dots' | 'grid';
+}
+
+export const NOTE_PATTERNS: NotePatternOption[] = [
+  {
+    id: 'mosaic-sky',
+    value: 'pattern:mosaic-sky',
+    label: 'Mosaic Sky',
+    baseLight: '#F0F9FF',
+    baseDark: '#0C2D48',
+    accentLight: 'rgba(14, 165, 233, 0.16)',
+    accentDark: 'rgba(56, 189, 248, 0.18)',
+    secondaryLight: 'rgba(99, 102, 241, 0.10)',
+    secondaryDark: 'rgba(129, 140, 248, 0.14)',
+    kind: 'mosaic',
+  },
+  {
+    id: 'mosaic-warm',
+    value: 'pattern:mosaic-warm',
+    label: 'Mosaic Pastel',
+    baseLight: '#FFFBEB',
+    baseDark: '#2E1F0F',
+    accentLight: 'rgba(245, 158, 11, 0.16)',
+    accentDark: 'rgba(251, 191, 36, 0.16)',
+    secondaryLight: 'rgba(244, 63, 94, 0.10)',
+    secondaryDark: 'rgba(251, 113, 133, 0.14)',
+    kind: 'mosaic',
+  },
+  {
+    id: 'texture-dots',
+    value: 'pattern:texture-dots',
+    label: 'Dot Texture',
+    baseLight: '#FAF8FF',
+    baseDark: '#162032',
+    accentLight: 'rgba(100, 116, 139, 0.22)',
+    accentDark: 'rgba(148, 163, 184, 0.24)',
+    secondaryLight: 'rgba(14, 165, 233, 0.08)',
+    secondaryDark: 'rgba(56, 189, 248, 0.08)',
+    kind: 'dots',
+  },
+  {
+    id: 'texture-grid',
+    value: 'pattern:texture-grid',
+    label: 'Grid Paper',
+    baseLight: '#F8FAFC',
+    baseDark: '#131C2E',
+    accentLight: 'rgba(148, 163, 184, 0.22)',
+    accentDark: 'rgba(148, 163, 184, 0.18)',
+    secondaryLight: 'rgba(14, 165, 233, 0.06)',
+    secondaryDark: 'rgba(56, 189, 248, 0.08)',
+    kind: 'grid',
+  },
+];
+
+export interface TextColorOption {
+  label: string;
+  color: string | null;
+  swatch: string;
+}
+
+export const TEXT_COLOR_OPTIONS: TextColorOption[] = [
+  { label: 'Default', color: null, swatch: '#131B2E' },
+  { label: 'Sky Blue', color: '#0284C7', swatch: '#0284C7' },
+  { label: 'Crimson', color: '#DC2626', swatch: '#DC2626' },
+  { label: 'Emerald', color: '#16A34A', swatch: '#16A34A' },
+  { label: 'Amber', color: '#D97706', swatch: '#D97706' },
+  { label: 'Violet', color: '#7C3AED', swatch: '#7C3AED' },
+];
+
+export function resolveNotePattern(colorTint: string | undefined): NotePatternOption | null {
+  if (!colorTint || !colorTint.startsWith('pattern:')) {
+    return null;
+  }
+  return NOTE_PATTERNS.find((p) => p.value === colorTint) ?? null;
+}
+
 export const THEME_STORAGE_KEY = 'catatin_theme_mode';
 
 export interface BadgeColorPalette {
@@ -230,6 +316,10 @@ export function toggleThemeMode(current: ThemeMode): ThemeMode {
 }
 
 export function resolveNoteCardBackground(colorTint: string | undefined, mode: ThemeMode): string {
+  const pattern = resolveNotePattern(colorTint);
+  if (pattern) {
+    return mode === 'dark' ? pattern.baseDark : pattern.baseLight;
+  }
   const normalized = (colorTint || '#FFFFFF').toUpperCase();
   const matched = NOTE_COLOR_TINTS.find((item) => item.hex.toUpperCase() === normalized);
   if (matched) {

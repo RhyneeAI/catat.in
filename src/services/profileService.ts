@@ -1,5 +1,5 @@
 import { SupabaseClient } from '@supabase/supabase-js';
-import { supabase } from './supabaseClient';
+import { STORAGE_BUCKET, supabase } from './supabaseClient';
 import { Category, Note, UserProfile } from '../types/models';
 
 export interface UserNoteStats {
@@ -58,4 +58,36 @@ export async function updateUserProfile(
     throw new Error(error.message);
   }
   return data as UserProfile;
+}
+
+export async function uploadProfileAvatar(
+  userId: string,
+  fileName: string,
+  fileBody: Blob | ArrayBuffer | Uint8Array,
+  contentType = 'image/jpeg',
+  client: SupabaseClient = supabase
+): Promise<string> {
+  if (fileBody instanceof Uint8Array && fileBody.byteLength === 0) {
+    throw new Error('File foto profil kosong.');
+  }
+  if (fileBody instanceof ArrayBuffer && fileBody.byteLength === 0) {
+    throw new Error('File foto profil kosong.');
+  }
+
+  const cleanName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const storagePath = `${userId}/avatar/${Date.now()}_${cleanName}`;
+
+  const { error } = await client.storage
+    .from(STORAGE_BUCKET)
+    .upload(storagePath, fileBody, {
+      contentType,
+      upsert: true,
+    });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  const { data } = client.storage.from(STORAGE_BUCKET).getPublicUrl(storagePath);
+  return data.publicUrl;
 }

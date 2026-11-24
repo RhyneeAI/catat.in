@@ -13,7 +13,9 @@ import {
   ImageBlock,
   Note,
   NoteBlock,
+  NoteHistoryState,
   ParsedLabelBadge,
+  TextColorSpan,
 } from '../types/models';
 
 const VALID_BADGE_VARIANTS: BadgeVariant[] = [
@@ -85,6 +87,259 @@ export function nextPageCount(
   pageSize: number = DEFAULT_PAGE_SIZE
 ): number {
   return Math.min(totalCount, currentCount + pageSize);
+}
+
+const MONTHS_ID = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
+];
+const MONTHS_EN = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+export function formatDefaultNoteTitle(
+  date: Date = new Date(),
+  lang: 'id' | 'en' = 'id'
+): string {
+  const day = date.getDate();
+  const monthIdx = date.getMonth();
+  const year = date.getFullYear();
+  const month = lang === 'en' ? MONTHS_EN[monthIdx] : MONTHS_ID[monthIdx];
+  return lang === 'en'
+    ? `Note ${day} ${month} ${year}`
+    : `Catatan ${day} ${month} ${year}`;
+}
+
+// ============================================================================
+// Rich Text Color Spans (MS Word-style Selection Coloring)
+// ============================================================================
+
+export function applyTextColorToRange(
+  existingSpans: TextColorSpan[] = [],
+  start: number,
+  end: number,
+  color: string | null
+): TextColorSpan[] {
+  const from = Math.max(0, Math.min(start, end));
+  const to = Math.max(start, end);
+  if (from === to) {
+    return existingSpans;
+  }
+
+  const next: TextColorSpan[] = [];
+  for (const span of existingSpans) {
+    if (span.end <= from || span.start >= to) {
+      next.push(span);
+    } else {
+      if (span.start < from) {
+        next.push({ start: span.start, end: from, color: span.color });
+      }
+      if (span.end > to) {
+        next.push({ start: to, end: span.end, color: span.color });
+      }
+    }
+  }
+
+  if (color) {
+    next.push({ start: from, end: to, color });
+  }
+
+  return next.sort((a, b) => a.start - b.start);
+}
+
+export function adjustSpansForTextEdit(
+  spans: TextColorSpan[] = [],
+  prevText: string,
+  nextText: string
+): TextColorSpan[] {
+  if (!spans.length || prevText === nextText) {
+    return spans;
+  }
+
+  let prefix = 0;
+  const minLen = Math.min(prevText.length, nextText.length);
+  while (prefix < minLen && prevText[prefix] === nextText[prefix]) {
+    prefix++;
+  }
+
+  let suffix = 0;
+  while (
+    suffix < minLen - prefix &&
+    prevText[prevText.length - 1 - suffix] ===
+      nextText[nextText.length - 1 - suffix]
+  ) {
+    suffix++;
+  }
+
+  const removedEnd = prevText.length - suffix;
+  const delta = nextText.length - prevText.length;
+
+  const adjusted: TextColorSpan[] = [];
+  for (const span of spans) {
+    if (span.end <= prefix) {
+      adjusted.push(span);
+    } else if (span.start >= removedEnd) {
+      adjusted.push({
+        start: Math.max(0, span.start + delta),
+        end: Math.max(0, span.end + delta),
+        color: span.color,
+      });
+    } else {
+      const newStart = Math.min(span.start, prefix);
+      const newEnd = Math.max(newStart, span.end + delta);
+      if (newEnd > newStart) {
+        adjusted.push({
+          start: newStart,
+          end: Math.min(nextText.length, newEnd),
+          color: span.color,
+        });
+      }
+    }
+  }
+  return adjusted.filter((s) => s.end > s.start && s.start < nextText.length);
+}
+
+export function buildColoredTextSegments(
+  text: string,
+  spans: TextColorSpan[] = []
+): Array<{ text: string; color?: string }> {
+  if (!text) {
+    return [];
+  }
+  if (!spans.length) {
+    return [{ text }];
+  }
+
+  const sorted = [...spans]
+    .filter((s) => s.end > s.start && s.start < text.length)
+    .sort((a, b) => a.start - b.start);
+
+  const segments: Array<{ text: string; color?: string }> = [];
+  let cursor = 0;
+
+  for (const span of sorted) {
+    const safeStart = Math.max(cursor, span.start);
+    const safeEnd = Math.min(text.length, span.end);
+    if (safeStart > cursor) {
+      segments.push({ text: text.slice(cursor, safeStart) });
+    }
+    if (safeEnd > safeStart) {
+      segments.push({
+        text: text.slice(safeStart, safeEnd),
+        color: span.color,
+      });
+      cursor = safeEnd;
+    }
+  }
+
+  if (cursor < text.length) {
+    segments.push({ text: text.slice(cursor) });
+  }
+
+  return segments;
+}
+
+// ============================================================================
+// Persistent Note Change History Log & Drag Hint Counter
+// ============================================================================
+
+const MAX_HISTORY_ENTRIES = 30;
+export const MAX_DRAG_TOAST_COUNT = 3;
+
+export async function loadNoteHistory(
+  noteId: string,
+  fallbackBlocks: NoteBlock[],
+  storage: StorageAdapter = createAdaptiveStorage()
+): Promise<NoteHistoryState> {
+  try {
+    const raw = await storage.getItem(`catatin_note_history_${noteId}`);
+    if (!raw) {
+      return { entries: [fallbackBlocks], index: 0 };
+    }
+    const parsed = JSON.parse(raw) as NoteHistoryState;
+    if (
+      !Array.isArray(parsed.entries) ||
+      parsed.entries.length === 0 ||
+      typeof parsed.index !== 'number'
+    ) {
+      return { entries: [fallbackBlocks], index: 0 };
+    }
+    const safeIndex = Math.max(
+      0,
+      Math.min(parsed.index, parsed.entries.length - 1)
+    );
+    const activeSnapshot = parsed.entries[safeIndex];
+    if (JSON.stringify(activeSnapshot) !== JSON.stringify(fallbackBlocks)) {
+      const nextEntries = [
+        ...parsed.entries.slice(0, safeIndex + 1),
+        fallbackBlocks,
+      ].slice(-MAX_HISTORY_ENTRIES);
+      return { entries: nextEntries, index: nextEntries.length - 1 };
+    }
+    return { entries: parsed.entries, index: safeIndex };
+  } catch {
+    return { entries: [fallbackBlocks], index: 0 };
+  }
+}
+
+export async function saveNoteHistory(
+  noteId: string,
+  state: NoteHistoryState,
+  storage: StorageAdapter = createAdaptiveStorage()
+): Promise<void> {
+  try {
+    const trimmed = state.entries.slice(-MAX_HISTORY_ENTRIES);
+    const offset = state.entries.length - trimmed.length;
+    const adjustedIndex = Math.max(0, state.index - offset);
+    await storage.setItem(
+      `catatin_note_history_${noteId}`,
+      JSON.stringify({ entries: trimmed, index: adjustedIndex })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export async function loadDragToastCount(
+  storage: StorageAdapter = createAdaptiveStorage()
+): Promise<number> {
+  try {
+    const val = await storage.getItem('catatin_drag_toast_count');
+    const n = val ? parseInt(val, 10) : 0;
+    return Number.isFinite(n) ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export async function incrementDragToastCount(
+  storage: StorageAdapter = createAdaptiveStorage()
+): Promise<number> {
+  const current = await loadDragToastCount(storage);
+  const next = current + 1;
+  await storage.setItem('catatin_drag_toast_count', String(next));
+  return next;
 }
 
 // ============================================================================

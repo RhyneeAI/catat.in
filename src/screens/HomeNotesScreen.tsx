@@ -14,6 +14,7 @@ import {
 import { Feather, FontAwesome5 } from '@expo/vector-icons';
 import Animated, { FadeInDown, useAnimatedRef } from 'react-native-reanimated';
 import Sortable, { SortableGridRenderItem } from 'react-native-sortables';
+import { NoteBackgroundPattern } from '../components/NoteBackgroundPattern';
 import { ScalePressable } from '../components/ScalePressable';
 import { HomeNotesSkeleton } from '../components/SkeletonLoader';
 import { useLanguage } from '../context/LanguageContext';
@@ -51,6 +52,7 @@ interface HomeNotesScreenProps {
   onCreateCategory: (name: string) => Promise<void>;
   onNavigateTab: (tab: 'notes' | 'compose' | 'trash' | 'profile') => void;
   userInitials?: string;
+  avatarUrl?: string | null;
 }
 
 function getCategoryIconName(chip: string): string | null {
@@ -74,6 +76,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
   onCreateCategory,
   onNavigateTab,
   userInitials = 'CI',
+  avatarUrl = null,
 }) => {
   const { theme, mode } = useTheme();
   const { language, t } = useLanguage();
@@ -161,9 +164,11 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
             {
               backgroundColor: cardBg,
               borderColor: theme.colors.border,
+              overflow: 'hidden',
             },
           ]}
         >
+          <NoteBackgroundPattern colorTint={note.color_tint} compact />
           {/* Card Header: Title + Pin */}
           <View style={styles.cardHeaderRow}>
             <Text
@@ -346,12 +351,23 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
             onPress={() => onNavigateTab('profile')}
             style={[
               styles.avatarCircle,
-              { backgroundColor: theme.colors.primaryHighlight },
+              {
+                backgroundColor: theme.colors.primaryHighlight,
+                overflow: 'hidden',
+              },
             ]}
           >
-            <Text style={[styles.avatarText, { color: theme.colors.primaryDeep }]}>
-              {userInitials}
-            </Text>
+            {avatarUrl ? (
+              <Image
+                source={{ uri: avatarUrl }}
+                style={{ width: '100%', height: '100%' }}
+                resizeMode="cover"
+              />
+            ) : (
+              <Text style={[styles.avatarText, { color: theme.colors.primaryDeep }]}>
+                {userInitials}
+              </Text>
+            )}
           </ScalePressable>
         </View>
       </View>

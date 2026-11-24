@@ -36,6 +36,7 @@ interface TrashScreenProps {
   onEmptyTrash: () => Promise<void>;
   onNavigateProfile: () => void;
   userInitials?: string;
+  avatarUrl?: string | null;
 }
 
 export const TrashScreen: React.FC<TrashScreenProps> = ({
@@ -47,6 +48,7 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
   onEmptyTrash,
   onNavigateProfile,
   userInitials = 'CI',
+  avatarUrl = null,
 }) => {
   const { theme, mode } = useTheme();
   const { language, t } = useLanguage();
@@ -99,12 +101,23 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
           onPress={onNavigateProfile}
           style={[
             styles.avatarCircle,
-            { backgroundColor: theme.colors.primaryHighlight },
+            {
+              backgroundColor: theme.colors.primaryHighlight,
+              overflow: 'hidden',
+            },
           ]}
         >
-          <Text style={[styles.avatarText, { color: theme.colors.primaryDeep }]}>
-            {userInitials}
-          </Text>
+          {avatarUrl ? (
+            <Image
+              source={{ uri: avatarUrl }}
+              style={{ width: '100%', height: '100%' }}
+              resizeMode="cover"
+            />
+          ) : (
+            <Text style={[styles.avatarText, { color: theme.colors.primaryDeep }]}>
+              {userInitials}
+            </Text>
+          )}
         </ScalePressable>
       </View>
 
