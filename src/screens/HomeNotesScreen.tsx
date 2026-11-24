@@ -18,6 +18,7 @@ import { ScalePressable } from '../components/ScalePressable';
 import { HomeNotesSkeleton } from '../components/SkeletonLoader';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
+import { translateCategoryName } from '../i18n/translations';
 import {
   DEFAULT_PAGE_SIZE,
   filterAndSplitNotes,
@@ -75,7 +76,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
   userInitials = 'CI',
 }) => {
   const { theme, mode } = useTheme();
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const scrollableRef = useAnimatedRef<Animated.ScrollView>();
   const keyExtractor = useCallback((item: Note) => item.id, []);
   const [searchQuery, setSearchQuery] = useState('');
@@ -205,7 +206,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                   { color: badgeColors.text },
                 ]}
               >
-                {badge.name}
+                {translateCategoryName(badge.name, language)}
               </Text>
             </View>
           </View>
@@ -293,7 +294,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
             <Text
               style={[styles.timestampText, { color: theme.colors.textMuted }]}
             >
-              {formatRelativeTime(note.updated_at)}
+              {formatRelativeTime(note.updated_at, new Date(), language)}
             </Text>
             <Feather
               name={
@@ -312,6 +313,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
     },
     [
       failedImages,
+      language,
       mode,
       onSelectNote,
       onTogglePinNote,
@@ -334,7 +336,10 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
         ]}
       >
         <Text style={[styles.topBarTitle, { color: theme.colors.textPrimary }]}>
-          HOME<Text style={{ color: theme.colors.primary }}>NOTES</Text>
+          {t.home.headerTitlePrefix}{' '}
+          <Text style={{ color: theme.colors.primary }}>
+            {t.home.headerTitleSuffix}
+          </Text>
         </Text>
         <View style={styles.topBarActions}>
           <ScalePressable
@@ -420,7 +425,9 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                 const active = selectedCategory === chip;
                 const iconName = getCategoryIconName(chip);
                 const chipDisplay =
-                  chip === 'Semua' ? t.home.allCategory : chip;
+                  chip === 'Semua'
+                    ? t.home.allCategory
+                    : translateCategoryName(chip, language);
                 return (
                   <ScalePressable
                     key={chip}
@@ -845,7 +852,6 @@ const styles = StyleSheet.create({
   topBarTitle: {
     fontSize: 17,
     fontFamily: FONT_FAMILIES.extrabold,
-    letterSpacing: -0.3,
   },
   topBarActions: {
     flexDirection: 'row',

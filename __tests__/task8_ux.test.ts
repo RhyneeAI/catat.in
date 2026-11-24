@@ -1,6 +1,7 @@
 import {
   loadPersistedLanguage,
   savePersistedLanguage,
+  translateCategoryName,
   translations,
 } from '../src/i18n/translations';
 import {
@@ -10,47 +11,44 @@ import {
   NavRoute,
 } from '../src/navigation/stackNavigation';
 import {
+  calculateTrashRetention,
   DEFAULT_PAGE_SIZE,
+  formatRelativeTime,
+  getChecklistProgress,
   nextPageCount,
   paginateItems,
 } from '../src/services/notesService';
 import { inMemoryStorageAdapter } from '../src/services/supabaseClient';
 import { FONT_FAMILIES, getTheme } from '../src/theme/theme';
+import { ChecklistBlock } from '../src/types/models';
 
 describe('Task 8: UX Enhancements (Stack Navigation, Lazy Loading, Inter Font & i18n EN/ID)', () => {
   test('pushes, pops, and replaces routes cleanly like Flutter Navigator stack', () => {
     let stack: NavRoute[] = [{ name: 'home' }];
 
-    // Push Editor
     stack = pushRoute(stack, { name: 'editor', noteId: 'note-1' });
     expect(stack).toHaveLength(2);
     expect(stack[1]).toEqual({ name: 'editor', noteId: 'note-1' });
 
-    // Prevent duplicate consecutive push of the exact same route
     stack = pushRoute(stack, { name: 'editor', noteId: 'note-1' });
     expect(stack).toHaveLength(2);
 
-    // Push Profile from Editor
     stack = pushRoute(stack, { name: 'profile' });
     expect(stack).toHaveLength(3);
 
-    // Pop back to Editor (does not exit app)
     const pop1 = popRoute(stack);
     expect(pop1.popped).toBe(true);
     expect(pop1.nextStack).toHaveLength(2);
     expect(pop1.nextStack[1]).toEqual({ name: 'editor', noteId: 'note-1' });
 
-    // Replace Editor with Trash when deleting note
     stack = replaceTopRoute(pop1.nextStack, { name: 'trash' });
     expect(stack).toHaveLength(2);
     expect(stack[1]).toEqual({ name: 'trash' });
 
-    // Pop back to Home
     const pop2 = popRoute(stack);
     expect(pop2.popped).toBe(true);
     expect(pop2.nextStack).toEqual([{ name: 'home' }]);
 
-    // At root, popRoute returns popped: false so OS handles exit
     const popRoot = popRoute(pop2.nextStack);
     expect(popRoot.popped).toBe(false);
   });
@@ -83,11 +81,44 @@ describe('Task 8: UX Enhancements (Stack Navigation, Lazy Loading, Inter Font & 
     expect(theme.typography.headingFamily).toBe('Inter_700Bold');
   });
 
-  test('supports EN and ID translations with Keluar Akun logout label and persistence', async () => {
+  test('localizes menu names, categories, timestamps, and trash retention in EN and ID', async () => {
+    expect(translations.id.home.navNotes).toBe('Catatan');
+    expect(translations.id.home.navCompose).toBe('Tulis');
+    expect(translations.id.home.navTrash).toBe('Sampah');
+    expect(translations.id.editor.title).toBe('Editor Catatan');
+    expect(translations.id.profile.title).toBe('Profil & Pengaturan');
     expect(translations.id.profile.logout).toBe('Keluar Akun');
+
+    expect(translations.en.home.navNotes).toBe('Notes');
+    expect(translations.en.home.navCompose).toBe('Compose');
+    expect(translations.en.home.navTrash).toBe('Trash');
+    expect(translations.en.editor.title).toBe('Note Editor');
+    expect(translations.en.profile.title).toBe('Profile & Settings');
     expect(translations.en.profile.logout).toBe('Keluar Akun');
-    expect(translations.id.home.pinned).toBe('PINNED');
-    expect(translations.en.home.others).toBe('OTHERS');
+
+    expect(translateCategoryName('Kuliah', 'en')).toBe('Study');
+    expect(translateCategoryName('Kerja', 'en')).toBe('Work');
+    expect(translateCategoryName('Pribadi', 'en')).toBe('Personal');
+    expect(translateCategoryName('Study', 'id')).toBe('Kuliah');
+
+    const now = new Date('2026-11-24T08:00:00Z');
+    expect(formatRelativeTime('2026-11-24T07:50:00Z', now, 'en')).toBe('10m ago');
+    expect(formatRelativeTime('2026-11-24T07:50:00Z', now, 'id')).toBe('10 mnt lalu');
+
+    const retEn = calculateTrashRetention('2026-11-22T08:00:00Z', now, 'en');
+    expect(retEn.badgeText).toBe('28 days left');
+    expect(retEn.deletedAgoText).toBe('Deleted 2 days ago');
+
+    const chk: ChecklistBlock = {
+      id: 'c1',
+      type: 'checklist',
+      items: [
+        { id: '1', text: 'A', checked: true },
+        { id: '2', text: 'B', checked: false },
+      ],
+    };
+    expect(getChecklistProgress(chk, 'en').label).toBe('1 / 2 Done');
+    expect(getChecklistProgress(chk, 'id').label).toBe('1 / 2 Selesai');
 
     await savePersistedLanguage('en', inMemoryStorageAdapter);
     expect(await loadPersistedLanguage(inMemoryStorageAdapter)).toBe('en');

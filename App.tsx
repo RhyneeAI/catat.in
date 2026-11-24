@@ -17,7 +17,7 @@ import Animated, {
   SlideOutRight,
 } from 'react-native-reanimated';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { LanguageProvider } from './src/context/LanguageContext';
+import { LanguageProvider, useLanguage } from './src/context/LanguageContext';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import {
   NavRoute,
@@ -53,6 +53,7 @@ import { Category, LayoutMode, Note, UserProfile } from './src/types/models';
 
 const MainShell: React.FC = () => {
   const { theme, mode } = useTheme();
+  const { language } = useLanguage();
   const [userId, setUserId] = useState<string | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [activeNotes, setActiveNotes] = useState<Note[]>([]);
@@ -161,7 +162,11 @@ const MainShell: React.FC = () => {
         <StatusBar
           barStyle={mode === 'dark' ? 'light-content' : 'dark-content'}
         />
-        <Animated.View entering={FadeIn.duration(260)} style={styles.flexOne}>
+        <Animated.View
+          key={`auth-${language}`}
+          entering={FadeIn.duration(260)}
+          style={styles.flexOne}
+        >
           <AuthScreen
             onAuthenticated={async () => {
               const { data } = await supabase.auth.getSession();
@@ -223,8 +228,8 @@ const MainShell: React.FC = () => {
           const isTop = idx === navStack.length - 1;
           const key =
             entry.name === 'editor'
-              ? `editor-${entry.noteId}-${idx}`
-              : `${entry.name}-${idx}`;
+              ? `editor-${entry.noteId}-${idx}-${language}`
+              : `${entry.name}-${idx}-${language}`;
 
           let content: React.ReactNode = null;
 
@@ -362,7 +367,7 @@ const MainShell: React.FC = () => {
 };
 
 export default function App() {
-  useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
     Inter_400Regular_Italic,
     Inter_500Medium,
@@ -370,6 +375,10 @@ export default function App() {
     Inter_700Bold,
     Inter_800ExtraBold,
   });
+
+  if (!fontsLoaded && !fontError) {
+    return <View style={[styles.flexOne, { backgroundColor: '#FAF8FF' }]} />;
+  }
 
   return (
     <GestureHandlerRootView style={styles.flexOne}>

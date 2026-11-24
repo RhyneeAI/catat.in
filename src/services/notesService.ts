@@ -226,13 +226,22 @@ export function filterAndSplitNotes(
 
 export function formatRelativeTime(
   isoDate: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  lang: 'id' | 'en' = 'id'
 ): string {
   const target = new Date(isoDate);
   const diffMs = Math.max(0, now.getTime() - target.getTime());
   const diffMinutes = Math.floor(diffMs / (1000 * 60));
   const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
   const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+
+  if (lang === 'en') {
+    if (diffMinutes < 1) return 'Just now';
+    if (diffMinutes < 60) return `${diffMinutes}m ago`;
+    if (diffHours < 24) return `${diffHours}h ago`;
+    if (diffDays === 1) return 'Yesterday';
+    return `${diffDays}d ago`;
+  }
 
   if (diffMinutes < 1) {
     return 'Baru saja';
@@ -328,7 +337,10 @@ export function calculateWordCount(title: string, blocks: NoteBlock[]): number {
   return allText.split(/\s+/).filter(Boolean).length;
 }
 
-export function getChecklistProgress(block: ChecklistBlock): {
+export function getChecklistProgress(
+  block: ChecklistBlock,
+  lang: 'id' | 'en' = 'id'
+): {
   completed: number;
   total: number;
   label: string;
@@ -338,7 +350,10 @@ export function getChecklistProgress(block: ChecklistBlock): {
   return {
     completed,
     total,
-    label: `${completed} / ${total} Selesai`,
+    label:
+      lang === 'en'
+        ? `${completed} / ${total} Done`
+        : `${completed} / ${total} Selesai`,
   };
 }
 
@@ -621,7 +636,8 @@ export interface TrashRetentionInfo {
 
 export function calculateTrashRetention(
   deletedAtIso: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  lang: 'id' | 'en' = 'id'
 ): TrashRetentionInfo {
   const deletedDate = new Date(deletedAtIso);
   const diffMs = Math.max(0, now.getTime() - deletedDate.getTime());
@@ -629,6 +645,20 @@ export function calculateTrashRetention(
   const daysRemaining = Math.max(0, TRASH_RETENTION_DAYS - daysElapsed);
   const isExpired = daysElapsed >= TRASH_RETENTION_DAYS;
   const isUrgent = daysRemaining <= 7;
+
+  if (lang === 'en') {
+    return {
+      daysElapsed,
+      daysRemaining,
+      isUrgent,
+      isExpired,
+      badgeText: `${daysRemaining} days left`,
+      deletedAgoText:
+        daysElapsed === 0
+          ? 'Deleted today'
+          : `Deleted ${daysElapsed} days ago`,
+    };
+  }
 
   return {
     daysElapsed,

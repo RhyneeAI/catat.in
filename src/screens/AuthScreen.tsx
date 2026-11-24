@@ -644,7 +644,6 @@ const styles = StyleSheet.create({
   brandTitle: {
     fontSize: 26,
     fontFamily: FONT_FAMILIES.extrabold,
-    letterSpacing: -0.6,
     marginBottom: 6,
   },
   syncPill: {

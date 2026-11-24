@@ -15,6 +15,7 @@ import Sortable, { SortableGridRenderItem } from 'react-native-sortables';
 import { ScalePressable } from '../components/ScalePressable';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
+import { translateCategoryName } from '../i18n/translations';
 import {
   addBlockToNote,
   calculateWordCount,
@@ -74,7 +75,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
   onMoveToTrash,
 }) => {
   const { theme, mode } = useTheme();
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const scrollableRef = useAnimatedRef<Animated.ScrollView>();
   const [title, setTitle] = useState(note.title);
   const [blocks, setBlocks] = useState<NoteBlock[]>(note.content);
@@ -547,7 +548,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                     { color: badgeStyle.text },
                   ]}
                 >
-                  {parsed.name}
+                  {translateCategoryName(parsed.name, language)}
                 </Text>
                 <Pressable
                   onPress={() => {
@@ -582,7 +583,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                 { color: theme.colors.textSecondary },
               ]}
             >
-              Label
+              {t.editor.labelBtn}
             </Text>
           </Pressable>
         </View>
@@ -631,7 +632,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
             setTitle(txt);
             scheduleSaveAfterEdit({ title: txt });
           }}
-          placeholder="Judul Catatan..."
+          placeholder={t.editor.titlePlaceholder}
           placeholderTextColor={theme.colors.textMuted}
           multiline
           style={[styles.noteTitleInput, { color: theme.colors.textPrimary }]}
@@ -772,7 +773,10 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                   </View>
                 );
               } else if (block.type === 'checklist') {
-                const progress = getChecklistProgress(block as ChecklistBlock);
+                const progress = getChecklistProgress(
+                  block as ChecklistBlock,
+                  language
+                );
                 innerContent = (
                   <View style={styles.checklistSection}>
                     <View style={styles.checklistHeaderRow}>
@@ -865,11 +869,11 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                       <Text
                         style={{
                           fontSize: 12,
-                          fontWeight: '700',
+                          fontFamily: FONT_FAMILIES.bold,
                           color: theme.colors.primaryDeep,
                         }}
                       >
-                        + Tambah item checklist
+                        {t.editor.addChecklistItem}
                       </Text>
                     </Pressable>
                   </View>
@@ -899,11 +903,11 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                         <Text
                           style={{
                             fontSize: 11,
-                            fontWeight: '700',
+                            fontFamily: FONT_FAMILIES.bold,
                             color: theme.colors.primaryDeep,
                           }}
                         >
-                          Buka Penuh
+                          {t.editor.openFull}
                         </Text>
                       </Pressable>
                     </View>
@@ -921,11 +925,11 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                             style={{
                               color: theme.colors.danger,
                               fontSize: 12,
-                              fontWeight: '700',
+                              fontFamily: FONT_FAMILIES.bold,
                               marginBottom: 4,
                             }}
                           >
-                            Gambar gagal dimuat
+                            {t.editor.imageFailed}
                           </Text>
                           <Text
                             style={{
@@ -975,7 +979,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                         )
                       )
                     }
-                    placeholder="Sub-judul..."
+                    placeholder={t.editor.headingPlaceholder}
                     placeholderTextColor={theme.colors.textMuted}
                     style={[
                       styles.headingBlockInput,
@@ -995,7 +999,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                         )
                       )
                     }
-                    placeholder="Tulis paragraf catatan..."
+                    placeholder={t.editor.paragraphPlaceholder}
                     placeholderTextColor={theme.colors.textMuted}
                     multiline
                     style={[
@@ -1046,7 +1050,9 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                             { color: theme.colors.primaryDeep },
                           ]}
                         >
-                          {BLOCK_TYPE_LABELS[block.type]} • Tahan &amp; geser
+                          {t.editor.blockTypes[block.type] ||
+                            BLOCK_TYPE_LABELS[block.type]}{' '}
+                          • {t.editor.holdToDrag}
                         </Text>
                       </View>
                     </Sortable.Handle>
@@ -1122,7 +1128,15 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
             [
               blocks,
               failedImages,
+              language,
               reorderMode,
+              t.editor.addChecklistItem,
+              t.editor.blockTypes,
+              t.editor.headingPlaceholder,
+              t.editor.holdToDrag,
+              t.editor.imageFailed,
+              t.editor.openFull,
+              t.editor.paragraphPlaceholder,
               theme.colors,
               pushBlocksWithHistory,
             ]
@@ -1264,8 +1278,14 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
             style={styles.fullscreenCloseBtn}
           >
             <Feather name="x" size={14} color="#FFFFFF" style={{ marginRight: 4 }} />
-            <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>
-              Tutup
+            <Text
+              style={{
+                color: '#FFFFFF',
+                fontFamily: FONT_FAMILIES.extrabold,
+                fontSize: 13,
+              }}
+            >
+              {t.common.close}
             </Text>
           </Pressable>
           {previewImageUrl ? (
@@ -1298,7 +1318,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
             <Text
               style={[styles.modalTitle, { color: theme.colors.textPrimary }]}
             >
-              Warna Latar Catatan
+              {t.editor.tintModalTitle}
             </Text>
             <View style={styles.tintGrid}>
               {NOTE_COLOR_TINTS.map((tint) => (
@@ -1357,7 +1377,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
             <Text
               style={[styles.modalTitle, { color: theme.colors.textPrimary }]}
             >
-              Label &amp; Warna Badge
+              {t.editor.labelModalTitle}
             </Text>
 
             <Text
@@ -1366,7 +1386,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                 { color: theme.colors.textSecondary },
               ]}
             >
-              Pilih Warna Badge (Bootstrap)
+              {t.editor.pickBadgeColor}
             </Text>
             <View style={styles.variantPickerRow}>
               {BADGE_VARIANT_ORDER.map((variant) => {
@@ -1407,7 +1427,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                 { color: theme.colors.textSecondary },
               ]}
             >
-              Pilih Kategori Cepat
+              {t.editor.pickQuickCategory}
             </Text>
             <View style={styles.presetCategoryRow}>
               {categories.map((cat) => {
@@ -1433,11 +1453,11 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                     <Text
                       style={{
                         fontSize: 12,
-                        fontWeight: '700',
+                        fontFamily: FONT_FAMILIES.bold,
                         color: palette.text,
                       }}
                     >
-                      {cat.name}
+                      {translateCategoryName(cat.name, language)}
                     </Text>
                   </Pressable>
                 );
@@ -1446,7 +1466,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
             <TextInput
               value={newLabelInput}
               onChangeText={setNewLabelInput}
-              placeholder="Atau ketik label baru..."
+              placeholder={t.editor.newLabelPlaceholder}
               placeholderTextColor={theme.colors.textMuted}
               style={[
                 styles.modalInput,
@@ -1464,7 +1484,14 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                   { backgroundColor: theme.colors.surfaceMuted },
                 ]}
               >
-                <Text style={{ color: theme.colors.textSecondary }}>Tutup</Text>
+                <Text
+                  style={{
+                    color: theme.colors.textSecondary,
+                    fontFamily: FONT_FAMILIES.semibold,
+                  }}
+                >
+                  {t.common.close}
+                </Text>
               </Pressable>
               <Pressable
                 onPress={() => {
@@ -1477,8 +1504,10 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                   { backgroundColor: theme.colors.primary },
                 ]}
               >
-                <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>
-                  Tambah
+                <Text
+                  style={{ color: '#FFFFFF', fontFamily: FONT_FAMILIES.bold }}
+                >
+                  {t.common.add}
                 </Text>
               </Pressable>
             </View>

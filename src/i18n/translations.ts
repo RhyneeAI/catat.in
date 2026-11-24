@@ -44,6 +44,8 @@ export interface Translations {
     processing: string;
   };
   home: {
+    headerTitlePrefix: string;
+    headerTitleSuffix: string;
     searchPlaceholder: string;
     grid: string;
     list: string;
@@ -83,6 +85,15 @@ export interface Translations {
     pickQuickCategory: string;
     newLabelPlaceholder: string;
     holdToDrag: string;
+    blockTypes: {
+      lead: string;
+      callout: string;
+      checklist: string;
+      image: string;
+      heading: string;
+      paragraph: string;
+      bullets: string;
+    };
   };
   trash: {
     title: string;
@@ -130,7 +141,7 @@ export const translations: Record<AppLanguage, Translations> = {
     },
     auth: {
       tagline: 'Catat di mana saja, sinkron di semua perangkat.',
-      cloudSync: 'Real-time Cloud Sync',
+      cloudSync: 'Sinkronisasi Cloud Real-time',
       loginTab: 'Masuk',
       registerTab: 'Daftar',
       fullName: 'Nama Lengkap',
@@ -142,12 +153,12 @@ export const translations: Record<AppLanguage, Translations> = {
       signInBtn: 'Masuk ke Akun',
       signUpBtn: 'Daftar Akun Baru',
       orContinueWith: 'atau lanjutkan dengan',
-      continueWithGoogle: 'Continue with Google',
+      continueWithGoogle: 'Lanjutkan dengan Google',
       noAccount: 'Belum punya akun? ',
       createAccount: 'Buat akun baru',
       hasAccount: 'Sudah punya akun? ',
       signInNow: 'Masuk sekarang',
-      securityFooter: '256-bit Cloud Sync & Encrypted',
+      securityFooter: 'Terenkripsi & Sinkronisasi Cloud 256-bit',
       resetTitle: 'Pemulihan Kata Sandi',
       resetSubtitle:
         'Masukkan email terdaftar untuk menerima kode OTP reset password.',
@@ -158,25 +169,27 @@ export const translations: Record<AppLanguage, Translations> = {
       processing: 'Memproses...',
     },
     home: {
+      headerTitlePrefix: 'CATATAN',
+      headerTitleSuffix: 'SAYA',
       searchPlaceholder: 'Cari catatan, checklist, label...',
       grid: 'Grid',
       list: 'List',
       allCategory: 'Semua',
       addCategory: 'Kategori',
       synced: 'Tersinkron',
-      pinned: 'PINNED',
+      pinned: 'DISEMATKAN',
       others: 'LAINNYA',
       emptyTitle: 'Belum ada catatan',
       emptyDesc: 'Ketuk tombol + di kanan bawah untuk membuat catatan baru.',
       tapToWrite: 'Ketuk untuk mulai menulis...',
-      navNotes: 'Notes',
-      navCompose: 'Compose',
-      navTrash: 'Trash',
+      navNotes: 'Catatan',
+      navCompose: 'Tulis',
+      navTrash: 'Sampah',
       newCategoryTitle: 'Tambah Kategori Baru',
       newCategoryPlaceholder: 'Mis. Skripsi, Desain, Keuangan...',
     },
     editor: {
-      title: 'Note Editor',
+      title: 'Editor Catatan',
       saving: 'Menyimpan...',
       saved: 'Tersimpan otomatis',
       reorder: 'Atur',
@@ -184,7 +197,7 @@ export const translations: Record<AppLanguage, Translations> = {
       labelBtn: 'Label',
       editedAt: 'Diedit',
       words: 'kata',
-      hint: 'Ketuk badge untuk ganti warna • Hold bar blok untuk geser bebas ke urutan mana pun',
+      hint: 'Ketuk badge untuk ganti warna • Hold bar blok untuk geser bebas',
       titlePlaceholder: 'Judul Catatan...',
       paragraphPlaceholder: 'Tulis paragraf catatan...',
       headingPlaceholder: 'Sub-judul...',
@@ -197,22 +210,32 @@ export const translations: Record<AppLanguage, Translations> = {
       pickQuickCategory: 'Pilih Kategori Cepat',
       newLabelPlaceholder: 'Atau ketik label baru...',
       holdToDrag: 'Tahan & geser',
+      blockTypes: {
+        lead: 'Kartu Fokus',
+        callout: 'Sorotan',
+        checklist: 'Checklist',
+        image: 'Gambar',
+        heading: 'Sub-judul',
+        paragraph: 'Paragraf',
+        bullets: 'Daftar Poin',
+      },
     },
     trash: {
-      title: 'Trash',
+      title: 'Sampah',
       inTrashSuffix: 'CATATAN DI SAMPAH',
       emptyAll: 'Kosongkan',
-      retentionPrefix: 'Catatan di Sampah akan dihapus permanen secara otomatis setelah ',
+      retentionPrefix:
+        'Catatan di Sampah akan dihapus permanen secara otomatis setelah ',
       retentionHighlight: '30 hari.',
       emptyTitle: 'Sampah Kosong',
       emptyDesc: 'Tidak ada catatan yang dihapus saat ini.',
       noPreview: 'Tidak ada pratinjau teks.',
-      sketchAttached: '1 sketsa terlampir',
+      sketchAttached: '1 lampiran gambar',
       restore: 'Pulihkan',
     },
     profile: {
-      title: 'Profile & Settings',
-      cloudActive: 'Real-time Cloud Sync Active',
+      title: 'Profil & Pengaturan',
+      cloudActive: 'Sinkronisasi Cloud Real-time Aktif',
       activeNotes: 'Catatan Aktif',
       pinnedNotes: 'Disematkan',
       categories: 'Kategori',
@@ -222,7 +245,7 @@ export const translations: Record<AppLanguage, Translations> = {
       saveChanges: 'Simpan Perubahan',
       saving: 'Menyimpan...',
       profileSaved: 'Profil berhasil disimpan.',
-      darkMode: 'Mode Gelap (Dark Mode)',
+      darkMode: 'Mode Gelap',
       activeThemePrefix: 'Tema aktif saat ini:',
       languageTitle: 'Preferensi Bahasa',
       languageDesc: 'Pilih bahasa tampilan aplikasi',
@@ -270,6 +293,8 @@ export const translations: Record<AppLanguage, Translations> = {
       processing: 'Processing...',
     },
     home: {
+      headerTitlePrefix: 'HOME',
+      headerTitleSuffix: 'NOTES',
       searchPlaceholder: 'Search notes, checklists, labels...',
       grid: 'Grid',
       list: 'List',
@@ -296,7 +321,7 @@ export const translations: Record<AppLanguage, Translations> = {
       labelBtn: 'Label',
       editedAt: 'Edited',
       words: 'words',
-      hint: 'Tap badge to switch color • Hold block bar to freely reorder sections',
+      hint: 'Tap badge to switch color • Hold block bar to freely reorder',
       titlePlaceholder: 'Note Title...',
       paragraphPlaceholder: 'Write note paragraph...',
       headingPlaceholder: 'Subheading...',
@@ -309,12 +334,22 @@ export const translations: Record<AppLanguage, Translations> = {
       pickQuickCategory: 'Quick Category',
       newLabelPlaceholder: 'Or type a new label...',
       holdToDrag: 'Hold & drag',
+      blockTypes: {
+        lead: 'Lead Card',
+        callout: 'Callout',
+        checklist: 'Checklist',
+        image: 'Image',
+        heading: 'Heading',
+        paragraph: 'Paragraph',
+        bullets: 'Bullet List',
+      },
     },
     trash: {
       title: 'Trash',
       inTrashSuffix: 'NOTES IN TRASH',
       emptyAll: 'Empty Trash',
-      retentionPrefix: 'Notes in Trash will be permanently deleted automatically after ',
+      retentionPrefix:
+        'Notes in Trash will be permanently deleted automatically after ',
       retentionHighlight: '30 days.',
       emptyTitle: 'Trash is Empty',
       emptyDesc: 'There are no deleted notes right now.',
@@ -342,6 +377,24 @@ export const translations: Record<AppLanguage, Translations> = {
     },
   },
 };
+
+export function translateCategoryName(name: string, lang: AppLanguage): string {
+  const lower = name.trim().toLowerCase();
+  if (lang === 'en') {
+    if (lower === 'semua') return 'All';
+    if (lower === 'kuliah') return 'Study';
+    if (lower === 'kerja') return 'Work';
+    if (lower === 'pribadi') return 'Personal';
+    if (lower === 'umum') return 'General';
+  } else {
+    if (lower === 'all') return 'Semua';
+    if (lower === 'study') return 'Kuliah';
+    if (lower === 'work') return 'Kerja';
+    if (lower === 'personal') return 'Pribadi';
+    if (lower === 'general') return 'Umum';
+  }
+  return name;
+}
 
 export async function loadPersistedLanguage(
   storage: StorageAdapter = createAdaptiveStorage()

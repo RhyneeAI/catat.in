@@ -15,6 +15,7 @@ import { ScalePressable } from '../components/ScalePressable';
 import { TrashNotesSkeleton } from '../components/SkeletonLoader';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
+import { translateCategoryName } from '../i18n/translations';
 import {
   calculateTrashRetention,
   DEFAULT_PAGE_SIZE,
@@ -48,7 +49,7 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
   userInitials = 'CI',
 }) => {
   const { theme, mode } = useTheme();
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [visibleCount, setVisibleCount] = useState<number>(DEFAULT_PAGE_SIZE);
 
@@ -220,7 +221,9 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
               <>
                 {paginatedTrash.visibleItems.map((note, idx) => {
                   const retention = calculateTrashRetention(
-                    note.deleted_at || new Date().toISOString()
+                    note.deleted_at || new Date().toISOString(),
+                    new Date(),
+                    language
                   );
                   const summary = summarizeNoteCard(note);
                   const badge = getNotePrimaryBadge(note);
@@ -260,7 +263,7 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
                                 { color: badgeColors.text },
                               ]}
                             >
-                              {badge.name}
+                              {translateCategoryName(badge.name, language)}
                             </Text>
                           </View>
 
