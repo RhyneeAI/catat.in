@@ -153,6 +153,7 @@ export interface Translations {
     verifyOtpBtn: string;
     showOtpToggle: string;
     refreshStatusBtn: string;
+    stillPendingVerification: string;
     emailChangeSent: string;
     emailVerifiedSuccess: string;
     sameEmailError: string;
@@ -321,6 +322,8 @@ export const translations: Record<AppLanguage, Translations> = {
       verifyOtpBtn: 'Verifikasi OTP',
       showOtpToggle: 'Punya kode OTP 6 digit? Masukkan di sini',
       refreshStatusBtn: 'Cek Status Verifikasi',
+      stillPendingVerification:
+        'Email baru belum terverifikasi. Pastikan Anda sudah mengklik tautan konfirmasi di inbox.',
       emailChangeSent:
         'Tautan verifikasi sudah dikirim ke email baru Anda. Klik tautan tersebut lalu cek status di bawah.',
       emailVerifiedSuccess: 'Email baru berhasil diverifikasi dan aktif!',
@@ -488,6 +491,8 @@ export const translations: Record<AppLanguage, Translations> = {
       verifyOtpBtn: 'Verify OTP',
       showOtpToggle: 'Have a 6-digit OTP code? Enter it here',
       refreshStatusBtn: 'Check Verification Status',
+      stillPendingVerification:
+        'New email is not verified yet. Make sure you clicked the confirmation link in your inbox.',
       emailChangeSent:
         'Verification link sent to your new email. Click the link, then check status below.',
       emailVerifiedSuccess: 'New email verified and updated successfully!',

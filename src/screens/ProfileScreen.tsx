@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -74,7 +74,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [currentEmail, setCurrentEmail] = useState(profile.email || '');
   const [pendingNewEmail, setPendingNewEmail] = useState<string | null>(null);
   const [googleConnected, setGoogleConnected] = useState(false);
-  const [loadingAuthStatus, setLoadingAuthStatus] = useState(true);
+  const [loadingGoogleStatus, setLoadingGoogleStatus] = useState(true);
+  const [checkingEmailStatus, setCheckingEmailStatus] = useState(false);
   const [isEditingEmail, setIsEditingEmail] = useState(false);
   const [newEmailInput, setNewEmailInput] = useState('');
   const [otpInput, setOtpInput] = useState('');
@@ -86,37 +87,76 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   } | null>(null);
   const [linkingGoogle, setLinkingGoogle] = useState(false);
 
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
+  const onProfileUpdatedRef = useRef(onProfileUpdated);
+  onProfileUpdatedRef.current = onProfileUpdated;
+  const pendingNewEmailRef = useRef<string | null>(pendingNewEmail);
+  pendingNewEmailRef.current = pendingNewEmail;
+
   const stats = computeUserNoteStats(activeNotes, trashNotes, categories);
   const initials = getInitials(fullName || currentEmail);
 
-  const syncAuthStatus = useCallback(async () => {
-    setLoadingAuthStatus(true);
-    try {
-      const status = await fetchCurrentAuthStatus();
-      setGoogleConnected(status.googleConnected);
-      setPendingNewEmail(status.pendingNewEmail);
-      if (status.email) {
-        setCurrentEmail(status.email);
-        if (status.email !== profile.email) {
-          onProfileUpdated({ ...profile, email: status.email });
+  const fetchAuthStatusInternal = useCallback(
+    async (opts?: { showGoogleSpinner?: boolean; reportEmailCheck?: boolean }) => {
+      if (opts?.showGoogleSpinner) {
+        setLoadingGoogleStatus(true);
+      }
+      if (opts?.reportEmailCheck) {
+        setCheckingEmailStatus(true);
+      }
+      try {
+        const status = await fetchCurrentAuthStatus();
+        const hadPendingEmail = Boolean(pendingNewEmailRef.current);
+        setGoogleConnected(status.googleConnected);
+        setPendingNewEmail(status.pendingNewEmail);
+
+        if (opts?.reportEmailCheck) {
+          setEmailNotice({
+            text: status.pendingNewEmail
+              ? t.profile.stillPendingVerification
+              : t.profile.emailVerifiedSuccess,
+            isError: false,
+          });
+        } else if (hadPendingEmail && !status.pendingNewEmail) {
+          setEmailNotice({
+            text: t.profile.emailVerifiedSuccess,
+            isError: false,
+          });
+        }
+
+        if (status.email) {
+          setCurrentEmail(status.email);
+          if (status.email !== profileRef.current.email) {
+            onProfileUpdatedRef.current({
+              ...profileRef.current,
+              email: status.email,
+            });
+          }
+        }
+      } catch {
+        // Ignore transient offline errors when checking identity metadata
+      } finally {
+        if (opts?.showGoogleSpinner) {
+          setLoadingGoogleStatus(false);
+        }
+        if (opts?.reportEmailCheck) {
+          setCheckingEmailStatus(false);
         }
       }
-    } catch {
-      // Ignore transient offline errors when checking identity metadata
-    } finally {
-      setLoadingAuthStatus(false);
-    }
-  }, [onProfileUpdated, profile]);
+    },
+    [t.profile.emailVerifiedSuccess, t.profile.stillPendingVerification]
+  );
 
   useEffect(() => {
-    void syncAuthStatus();
+    void fetchAuthStatusInternal({ showGoogleSpinner: true });
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
-        void syncAuthStatus();
+        void fetchAuthStatusInternal();
       }
     });
     return () => sub.remove();
-  }, [syncAuthStatus]);
+  }, [profile.id, fetchAuthStatusInternal]);
 
   const handleAutoSaveName = async () => {
     setIsEditingName(false);
@@ -185,7 +225,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       setCurrentEmail(refreshedEmail);
       onProfileUpdated({ ...profile, email: refreshedEmail });
       setEmailNotice({ text: t.profile.emailVerifiedSuccess, isError: false });
-      await syncAuthStatus();
+      await fetchAuthStatusInternal();
     } catch (err: unknown) {
       setEmailNotice({
         text: err instanceof Error ? err.message : 'Invalid verification code.',
@@ -208,7 +248,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           'catatin://auth/callback'
         );
       }
-      await syncAuthStatus();
+      await fetchAuthStatusInternal();
     } catch (err: unknown) {
       setEmailNotice({
         text: err instanceof Error ? err.message : 'Failed to connect Google account.',
@@ -665,21 +705,32 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </Text>
 
               <ScalePressable
-                onPress={syncAuthStatus}
+                onPress={() =>
+                  void fetchAuthStatusInternal({ reportEmailCheck: true })
+                }
                 style={[
                   styles.primaryCheckStatusBtn,
-                  { backgroundColor: theme.colors.primary },
+                  {
+                    backgroundColor: theme.colors.primary,
+                    opacity: checkingEmailStatus ? 0.7 : 1,
+                  },
                 ]}
               >
-                <Feather
-                  name="refresh-cw"
-                  size={13}
-                  color="#FFFFFF"
-                  style={{ marginRight: 6 }}
-                />
-                <Text style={styles.primaryCheckStatusText}>
-                  {t.profile.refreshStatusBtn}
-                </Text>
+                {checkingEmailStatus ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <>
+                    <Feather
+                      name="refresh-cw"
+                      size={13}
+                      color="#FFFFFF"
+                      style={{ marginRight: 6 }}
+                    />
+                    <Text style={styles.primaryCheckStatusText}>
+                      {t.profile.refreshStatusBtn}
+                    </Text>
+                  </>
+                )}
               </ScalePressable>
 
               <ScalePressable
@@ -792,7 +843,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 {t.profile.googleSectionDesc}
               </Text>
             </View>
-            {loadingAuthStatus ? (
+            {loadingGoogleStatus ? (
               <ActivityIndicator size="small" color={theme.colors.primary} />
             ) : (
               <View
@@ -840,7 +891,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             )}
           </View>
 
-          {!loadingAuthStatus && !googleConnected ? (
+          {!loadingGoogleStatus && !googleConnected ? (
             <ScalePressable
               onPress={handleConnectGoogle}
               style={[
