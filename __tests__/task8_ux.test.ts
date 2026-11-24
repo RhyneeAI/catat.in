@@ -94,7 +94,11 @@ describe('Task 8: UX Enhancements (Stack Navigation, Lazy Loading, Inter Font & 
     expect(translations.en.home.navTrash).toBe('Trash');
     expect(translations.en.editor.title).toBe('Note Editor');
     expect(translations.en.profile.title).toBe('Profile & Settings');
-    expect(translations.en.profile.logout).toBe('Keluar Akun');
+    expect(translations.en.profile.logout).toBe('Log Out');
+    expect(translations.id.profile.googleConnected).toBe('Terhubung');
+    expect(translations.id.profile.googleNotConnected).toBe('Belum Terhubung');
+    expect(translations.en.profile.googleConnected).toBe('Connected');
+    expect(translations.en.profile.googleNotConnected).toBe('Not Connected');
 
     expect(translateCategoryName('Kuliah', 'en')).toBe('Study');
     expect(translateCategoryName('Kerja', 'en')).toBe('Work');
