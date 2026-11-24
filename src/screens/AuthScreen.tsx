@@ -17,6 +17,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import {
   AuthTabMode,
+  getAuthRedirectUrl,
   handleAuthDeepLink,
   requestPasswordResetOtp,
   signInWithEmail,
@@ -92,11 +93,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
     setErrorMessage(null);
     setLoading(true);
     try {
-      const data = await signInWithGoogleOAuth();
+      const redirectTo = getAuthRedirectUrl();
+      const data = await signInWithGoogleOAuth(redirectTo);
       if (data?.url) {
         const result = await WebBrowser.openAuthSessionAsync(
           data.url,
-          'catatin://auth/callback'
+          redirectTo
         );
         if (result.type === 'success' && result.url) {
           const parsed = await handleAuthDeepLink(result.url);

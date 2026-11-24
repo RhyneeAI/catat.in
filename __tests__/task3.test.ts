@@ -3,6 +3,7 @@ import {
   changePasswordWithCredentials,
   extractAuthParamsFromUrl,
   fetchUserProfile,
+  getAuthRedirectUrl,
   handleAuthDeepLink,
   requestPasswordResetOtp,
   signInWithEmail,
@@ -201,6 +202,14 @@ describe('Task 3: Authentication, Forgot Password OTP & OAuth Flow', () => {
       access_token: 'abc',
       refresh_token: 'def',
     });
+
+    expect(getAuthRedirectUrl('exp://192.168.1.5:8081/--/')).toBe(
+      'exp://192.168.1.5:8081/--/auth/callback'
+    );
+    expect(getAuthRedirectUrl('exp://192.168.1.5:8081')).toBe(
+      'exp://192.168.1.5:8081/--/auth/callback'
+    );
+    expect(getAuthRedirectUrl('catatin://')).toBe('catatin://auth/callback');
   });
 
   test('initiates Google OAuth flow and signs out cleanly', async () => {

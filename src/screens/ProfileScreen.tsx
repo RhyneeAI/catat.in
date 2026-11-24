@@ -20,6 +20,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import {
   fetchCurrentAuthStatus,
+  getAuthRedirectUrl,
   handleAuthDeepLink,
   linkGoogleAccount,
   requestEmailChange,
@@ -251,11 +252,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     setLinkingGoogle(true);
     setEmailNotice(null);
     try {
-      const data = await linkGoogleAccount();
+      const redirectTo = getAuthRedirectUrl();
+      const data = await linkGoogleAccount(redirectTo);
       if (data?.url) {
         const result = await WebBrowser.openAuthSessionAsync(
           data.url,
-          'catatin://auth/callback'
+          redirectTo
         );
         if (result.type === 'success' && result.url) {
           await handleAuthDeepLink(result.url);

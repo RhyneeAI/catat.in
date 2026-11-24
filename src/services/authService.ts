@@ -134,7 +134,7 @@ export async function signUpWithEmail(
 export async function requestPasswordResetOtp(
   email: string,
   client: SupabaseClient = supabase,
-  redirectTo = 'catatin://auth/callback'
+  redirectTo: string = getAuthRedirectUrl()
 ) {
   if (!validateEmail(email)) {
     throw new Error('Masukkan alamat email yang valid untuk reset kata sandi.');
@@ -298,8 +298,28 @@ export async function handleAuthDeepLink(
   return { handled: false, isRecovery };
 }
 
+export function getAuthRedirectUrl(linkingUri?: string): string {
+  let uri = linkingUri;
+  if (!uri) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const Constants = require('expo-constants').default;
+      uri = Constants?.linkingUri;
+    } catch {
+      uri = undefined;
+    }
+  }
+  if (uri && (uri.startsWith('exp://') || uri.startsWith('exps://'))) {
+    const clean = uri.replace(/\/+$/, '');
+    return clean.includes('/--')
+      ? `${clean}/auth/callback`
+      : `${clean}/--/auth/callback`;
+  }
+  return 'catatin://auth/callback';
+}
+
 export async function signInWithGoogleOAuth(
-  redirectTo = 'catatin://auth/callback',
+  redirectTo: string = getAuthRedirectUrl(),
   client: SupabaseClient = supabase
 ) {
   const { data, error } = await client.auth.signInWithOAuth({
@@ -345,7 +365,7 @@ export async function requestEmailChange(
   newEmail: string,
   currentEmail?: string | null,
   client: SupabaseClient = supabase,
-  emailRedirectTo = 'catatin://auth/callback'
+  emailRedirectTo: string = getAuthRedirectUrl()
 ) {
   const trimmed = newEmail.trim().toLowerCase();
   if (!validateEmail(trimmed)) {
@@ -388,7 +408,7 @@ export async function verifyEmailChangeOtp(
 }
 
 export async function linkGoogleAccount(
-  redirectTo = 'catatin://auth/callback',
+  redirectTo: string = getAuthRedirectUrl(),
   client: SupabaseClient = supabase
 ) {
   const { data, error } = await client.auth.linkIdentity({
