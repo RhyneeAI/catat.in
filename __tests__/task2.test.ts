@@ -22,8 +22,8 @@ describe('Task 2: Design System & Light/Dark Theme', () => {
     expect(light.colors.textSecondary).toBe('#3E4850');
     expect(light.colors.textMuted).toBe('#6E7881');
     expect(light.colors.danger).toBe('#BA1A1A');
-    expect(light.typography.headingFamily).toBe('Plus Jakarta Sans');
-    expect(light.typography.bodyFamily).toBe('Inter');
+    expect(light.typography.headingFamily).toBe('Inter_700Bold');
+    expect(light.typography.bodyFamily).toBe('Inter_400Regular');
   });
 
   test('provides Dark Mode palette and toggles cleanly', () => {

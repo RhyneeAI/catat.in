@@ -96,9 +96,18 @@ export const darkColors: ThemeColors = {
   shadow: 'rgba(0, 0, 0, 0.35)',
 };
 
+export const FONT_FAMILIES = {
+  regular: 'Inter_400Regular',
+  italic: 'Inter_400Regular_Italic',
+  medium: 'Inter_500Medium',
+  semibold: 'Inter_600SemiBold',
+  bold: 'Inter_700Bold',
+  extrabold: 'Inter_800ExtraBold',
+} as const;
+
 export const typography: ThemeTypography = {
-  headingFamily: 'Plus Jakarta Sans',
-  bodyFamily: 'Inter',
+  headingFamily: FONT_FAMILIES.bold,
+  bodyFamily: FONT_FAMILIES.regular,
   sizes: {
     xs: 11,
     sm: 13,

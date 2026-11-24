@@ -57,6 +57,35 @@ export function getNotePrimaryBadge(note: Note): ParsedLabelBadge {
 }
 
 export const TRASH_RETENTION_DAYS = 30;
+export const DEFAULT_PAGE_SIZE = 8;
+
+export interface PaginatedSlice<T> {
+  visibleItems: T[];
+  hasMore: boolean;
+  remainingCount: number;
+}
+
+export function paginateItems<T>(
+  items: T[],
+  visibleCount: number
+): PaginatedSlice<T> {
+  const safeCount = Math.max(0, visibleCount);
+  const visibleItems = items.slice(0, safeCount);
+  const remainingCount = Math.max(0, items.length - visibleItems.length);
+  return {
+    visibleItems,
+    hasMore: remainingCount > 0,
+    remainingCount,
+  };
+}
+
+export function nextPageCount(
+  currentCount: number,
+  totalCount: number,
+  pageSize: number = DEFAULT_PAGE_SIZE
+): number {
+  return Math.min(totalCount, currentCount + pageSize);
+}
 
 // ============================================================================
 // Category Operations (Task 4)

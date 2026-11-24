@@ -10,6 +10,10 @@ import {
   View,
 } from 'react-native';
 import { Feather, FontAwesome5 } from '@expo/vector-icons';
+import Animated, { FadeInDown } from 'react-native-reanimated';
+import * as WebBrowser from 'expo-web-browser';
+import { ScalePressable } from '../components/ScalePressable';
+import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import {
   AuthTabMode,
@@ -19,7 +23,7 @@ import {
   signUpWithEmail,
   verifyOtpAndUpdatePassword,
 } from '../services/authService';
-import * as WebBrowser from 'expo-web-browser';
+import { FONT_FAMILIES } from '../theme/theme';
 
 interface AuthScreenProps {
   onAuthenticated: () => void;
@@ -27,6 +31,7 @@ interface AuthScreenProps {
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
   const { theme } = useTheme();
+  const { t } = useLanguage();
   const [tab, setTab] = useState<AuthTabMode>('login');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -37,7 +42,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
 
-  // Forgot password modal state
   const [forgotModalVisible, setForgotModalVisible] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
   const [otpSent, setOtpSent] = useState(false);
@@ -64,7 +68,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
         }
       }
     } catch (err: unknown) {
-      setErrorMessage(err instanceof Error ? err.message : 'Terjadi kesalahan autentikasi.');
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Terjadi kesalahan autentikasi.'
+      );
     } finally {
       setLoading(false);
     }
@@ -76,11 +82,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
     try {
       const data = await signInWithGoogleOAuth();
       if (data?.url) {
-        await WebBrowser.openAuthSessionAsync(data.url, 'catatin://auth/callback');
+        await WebBrowser.openAuthSessionAsync(
+          data.url,
+          'catatin://auth/callback'
+        );
       }
     } catch (err: unknown) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Gagal memulai autentikasi Google OAuth.'
+        err instanceof Error
+          ? err.message
+          : 'Gagal memulai autentikasi Google OAuth.'
       );
     } finally {
       setLoading(false);
@@ -95,7 +106,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
       setOtpSent(true);
       setResetFeedback('Kode OTP pemulihan telah dikirim ke email Anda.');
     } catch (err: unknown) {
-      setResetFeedback(err instanceof Error ? err.message : 'Gagal mengirim email pemulihan.');
+      setResetFeedback(
+        err instanceof Error ? err.message : 'Gagal mengirim email pemulihan.'
+      );
     } finally {
       setResetLoading(false);
     }
@@ -105,7 +118,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
     setResetFeedback(null);
     setResetLoading(true);
     try {
-      await verifyOtpAndUpdatePassword(resetEmail || email, otpCode, newPassword);
+      await verifyOtpAndUpdatePassword(
+        resetEmail || email,
+        otpCode,
+        newPassword
+      );
       setForgotModalVisible(false);
       setOtpSent(false);
       setOtpCode('');
@@ -113,7 +130,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
       setInfoMessage('Kata sandi berhasil diperbarui.');
       onAuthenticated();
     } catch (err: unknown) {
-      setResetFeedback(err instanceof Error ? err.message : 'Verifikasi OTP gagal.');
+      setResetFeedback(
+        err instanceof Error ? err.message : 'Verifikasi OTP gagal.'
+      );
     } finally {
       setResetLoading(false);
     }
@@ -126,7 +145,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
       keyboardShouldPersistTaps="handled"
     >
       {/* Header Branding matching Figma 82:570 */}
-      <View style={styles.brandingSection}>
+      <Animated.View
+        entering={FadeInDown.duration(280)}
+        style={styles.brandingSection}
+      >
         <View style={[styles.logoBox, { backgroundColor: theme.colors.surface }]}>
           <View style={[styles.logoDot, { backgroundColor: theme.colors.primary }]} />
           <Text style={[styles.logoText, { color: theme.colors.textPrimary }]}>
@@ -151,17 +173,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
             style={{ marginRight: 6 }}
           />
           <Text style={[styles.syncPillText, { color: theme.colors.primaryDeep }]}>
-            Real-time Cloud Sync
+            {t.auth.cloudSync}
           </Text>
         </View>
 
         <Text style={[styles.brandSubtitle, { color: theme.colors.textSecondary }]}>
-          Catat di mana saja, sinkron di semua perangkat.
+          {t.auth.tagline}
         </Text>
-      </View>
+      </Animated.View>
 
       {/* Main Auth Card */}
-      <View
+      <Animated.View
+        entering={FadeInDown.delay(70).duration(280)}
         style={[
           styles.authCard,
           {
@@ -177,7 +200,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
             { backgroundColor: theme.colors.surfaceMuted },
           ]}
         >
-          <Pressable
+          <ScalePressable
             onPress={() => {
               setTab('login');
               setErrorMessage(null);
@@ -198,11 +221,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                 },
               ]}
             >
-              Masuk
+              {t.auth.loginTab}
             </Text>
-          </Pressable>
+          </ScalePressable>
 
-          <Pressable
+          <ScalePressable
             onPress={() => {
               setTab('register');
               setErrorMessage(null);
@@ -223,9 +246,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                 },
               ]}
             >
-              Daftar
+              {t.auth.registerTab}
             </Text>
-          </Pressable>
+          </ScalePressable>
         </View>
 
         {errorMessage ? (
@@ -257,7 +280,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
         {tab === 'register' ? (
           <View style={styles.fieldGroup}>
             <Text style={[styles.label, { color: theme.colors.textPrimary }]}>
-              Nama Lengkap
+              {t.auth.fullName}
             </Text>
             <View
               style={[
@@ -274,7 +297,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
               <TextInput
                 value={fullName}
                 onChangeText={setFullName}
-                placeholder="Nama lengkap Anda"
+                placeholder={t.auth.fullNamePlaceholder}
                 placeholderTextColor={theme.colors.textMuted}
                 style={[styles.input, { color: theme.colors.textPrimary }]}
               />
@@ -285,7 +308,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
         {/* Email Field */}
         <View style={styles.fieldGroup}>
           <Text style={[styles.label, { color: theme.colors.textPrimary }]}>
-            Alamat Email
+            {t.auth.email}
           </Text>
           <View
             style={[
@@ -314,7 +337,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
         {/* Password Field */}
         <View style={styles.fieldGroup}>
           <Text style={[styles.label, { color: theme.colors.textPrimary }]}>
-            Kata Sandi
+            {t.auth.password}
           </Text>
           <View
             style={[
@@ -364,7 +387,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
               {rememberMe ? <Feather name="check" size={11} color="#FFFFFF" /> : null}
             </View>
             <Text style={[styles.rememberText, { color: theme.colors.textSecondary }]}>
-              Ingat saya
+              {t.auth.rememberMe}
             </Text>
           </Pressable>
 
@@ -375,13 +398,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
             }}
           >
             <Text style={[styles.forgotLink, { color: theme.colors.primaryDeep }]}>
-              Lupa password?
+              {t.auth.forgotPassword}
             </Text>
           </Pressable>
         </View>
 
         {/* Primary CTA Button */}
-        <Pressable
+        <ScalePressable
           onPress={handleSubmit}
           disabled={loading}
           style={[styles.primaryButton, { backgroundColor: theme.colors.primary }]}
@@ -391,24 +414,24 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
           ) : (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Text style={styles.primaryButtonText}>
-                {tab === 'login' ? 'Masuk ke Akun' : 'Daftar Akun Baru'}
+                {tab === 'login' ? t.auth.signInBtn : t.auth.signUpBtn}
               </Text>
               <Feather name="arrow-right" size={16} color="#FFFFFF" />
             </View>
           )}
-        </Pressable>
+        </ScalePressable>
 
         {/* Divider */}
         <View style={styles.dividerRow}>
           <View style={[styles.dividerLine, { backgroundColor: theme.colors.border }]} />
           <Text style={[styles.dividerText, { color: theme.colors.textMuted }]}>
-            atau lanjutkan dengan
+            {t.auth.orContinueWith}
           </Text>
           <View style={[styles.dividerLine, { backgroundColor: theme.colors.border }]} />
         </View>
 
         {/* Continue with Google */}
-        <Pressable
+        <ScalePressable
           onPress={handleGoogleLogin}
           style={[
             styles.googleButton,
@@ -420,28 +443,28 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
         >
           <Text style={styles.googleLogo}>G</Text>
           <Text style={[styles.googleButtonText, { color: theme.colors.textPrimary }]}>
-            Continue with Google
+            {t.auth.continueWithGoogle}
           </Text>
-        </Pressable>
+        </ScalePressable>
 
         {/* Bottom Switch */}
         <View style={styles.bottomSwitchRow}>
           <Text style={[styles.bottomSwitchLabel, { color: theme.colors.textSecondary }]}>
-            {tab === 'login' ? 'Belum punya akun? ' : 'Sudah punya akun? '}
+            {tab === 'login' ? t.auth.noAccount : t.auth.hasAccount}
           </Text>
           <Pressable onPress={() => setTab(tab === 'login' ? 'register' : 'login')}>
             <Text style={[styles.bottomSwitchAction, { color: theme.colors.primaryDeep }]}>
-              {tab === 'login' ? 'Buat akun baru' : 'Masuk sekarang'}
+              {tab === 'login' ? t.auth.createAccount : t.auth.signInNow}
             </Text>
           </Pressable>
         </View>
-      </View>
+      </Animated.View>
 
       {/* Security Footer */}
       <View style={styles.securityFooterRow}>
         <Feather name="shield" size={12} color={theme.colors.textMuted} />
         <Text style={[styles.securityFooter, { color: theme.colors.textMuted }]}>
-          256-bit Cloud Sync &amp; Encrypted
+          {t.auth.securityFooter}
         </Text>
       </View>
 
@@ -463,10 +486,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
             ]}
           >
             <Text style={[styles.modalTitle, { color: theme.colors.textPrimary }]}>
-              Pemulihan Kata Sandi
+              {t.auth.resetTitle}
             </Text>
             <Text style={[styles.modalSubtitle, { color: theme.colors.textSecondary }]}>
-              Masukkan email terdaftar untuk menerima kode OTP reset password.
+              {t.auth.resetSubtitle}
             </Text>
 
             {resetFeedback ? (
@@ -501,7 +524,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                 <TextInput
                   value={otpCode}
                   onChangeText={setOtpCode}
-                  placeholder="Kode OTP (6 digit)"
+                  placeholder={t.auth.otpPlaceholder}
                   placeholderTextColor={theme.colors.textMuted}
                   keyboardType="number-pad"
                   style={[
@@ -515,7 +538,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                 <TextInput
                   value={newPassword}
                   onChangeText={setNewPassword}
-                  placeholder="Kata sandi baru (min. 6 karakter)"
+                  placeholder={t.auth.newPasswordPlaceholder}
                   placeholderTextColor={theme.colors.textMuted}
                   secureTextEntry
                   style={[
@@ -530,7 +553,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
             ) : null}
 
             <View style={styles.modalActions}>
-              <Pressable
+              <ScalePressable
                 onPress={() => {
                   setForgotModalVisible(false);
                   setOtpSent(false);
@@ -541,12 +564,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                   { backgroundColor: theme.colors.surfaceMuted },
                 ]}
               >
-                <Text style={{ color: theme.colors.textSecondary, fontWeight: '600' }}>
-                  Batal
+                <Text
+                  style={{
+                    color: theme.colors.textSecondary,
+                    fontFamily: FONT_FAMILIES.semibold,
+                  }}
+                >
+                  {t.common.cancel}
                 </Text>
-              </Pressable>
+              </ScalePressable>
 
-              <Pressable
+              <ScalePressable
                 onPress={otpSent ? handleVerifyResetOtp : handleSendResetOtp}
                 disabled={resetLoading}
                 style={[
@@ -554,14 +582,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                   { backgroundColor: theme.colors.primary },
                 ]}
               >
-                <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>
+                <Text
+                  style={{
+                    color: '#FFFFFF',
+                    fontFamily: FONT_FAMILIES.semibold,
+                  }}
+                >
                   {resetLoading
-                    ? 'Memproses...'
+                    ? t.auth.processing
                     : otpSent
-                    ? 'Simpan Password'
-                    : 'Kirim OTP'}
+                    ? t.auth.savePassword
+                    : t.auth.sendOtp}
                 </Text>
-              </Pressable>
+              </ScalePressable>
             </View>
           </View>
         </View>
@@ -606,11 +639,11 @@ const styles = StyleSheet.create({
   },
   logoText: {
     fontSize: 20,
-    fontWeight: '800',
+    fontFamily: FONT_FAMILIES.extrabold,
   },
   brandTitle: {
     fontSize: 26,
-    fontWeight: '800',
+    fontFamily: FONT_FAMILIES.extrabold,
     letterSpacing: -0.6,
     marginBottom: 6,
   },
@@ -624,10 +657,11 @@ const styles = StyleSheet.create({
   },
   syncPillText: {
     fontSize: 11,
-    fontWeight: '600',
+    fontFamily: FONT_FAMILIES.semibold,
   },
   brandSubtitle: {
     fontSize: 13,
+    fontFamily: FONT_FAMILIES.regular,
     textAlign: 'center',
     maxWidth: 260,
     lineHeight: 18,
@@ -653,7 +687,7 @@ const styles = StyleSheet.create({
   },
   segmentText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: FONT_FAMILIES.bold,
   },
   feedbackBanner: {
     padding: 10,
@@ -662,14 +696,14 @@ const styles = StyleSheet.create({
   },
   feedbackText: {
     fontSize: 12,
-    fontWeight: '600',
+    fontFamily: FONT_FAMILIES.semibold,
   },
   fieldGroup: {
     marginBottom: 14,
   },
   label: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONT_FAMILIES.bold,
     marginBottom: 6,
   },
   inputWrapper: {
@@ -680,16 +714,12 @@ const styles = StyleSheet.create({
     height: 46,
   },
   inputIcon: {
-    fontSize: 14,
     marginRight: 8,
   },
   input: {
     flex: 1,
     fontSize: 13,
-  },
-  eyeToggle: {
-    fontSize: 11,
-    fontWeight: '600',
+    fontFamily: FONT_FAMILIES.regular,
   },
   utilityRow: {
     flexDirection: 'row',
@@ -710,17 +740,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 8,
   },
-  checkmark: {
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: '800',
-  },
   rememberText: {
     fontSize: 12,
+    fontFamily: FONT_FAMILIES.regular,
   },
   forgotLink: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONT_FAMILIES.bold,
   },
   primaryButton: {
     height: 48,
@@ -732,7 +758,7 @@ const styles = StyleSheet.create({
   primaryButtonText: {
     color: '#FFFFFF',
     fontSize: 14,
-    fontWeight: '700',
+    fontFamily: FONT_FAMILIES.bold,
   },
   dividerRow: {
     flexDirection: 'row',
@@ -745,6 +771,7 @@ const styles = StyleSheet.create({
   },
   dividerText: {
     fontSize: 11,
+    fontFamily: FONT_FAMILIES.regular,
     marginHorizontal: 10,
   },
   googleButton: {
@@ -758,13 +785,13 @@ const styles = StyleSheet.create({
   },
   googleLogo: {
     fontSize: 16,
-    fontWeight: '800',
+    fontFamily: FONT_FAMILIES.extrabold,
     color: '#EA4335',
     marginRight: 8,
   },
   googleButtonText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: FONT_FAMILIES.bold,
   },
   bottomSwitchRow: {
     flexDirection: 'row',
@@ -773,10 +800,11 @@ const styles = StyleSheet.create({
   },
   bottomSwitchLabel: {
     fontSize: 12,
+    fontFamily: FONT_FAMILIES.regular,
   },
   bottomSwitchAction: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONT_FAMILIES.bold,
   },
   securityFooterRow: {
     flexDirection: 'row',
@@ -786,7 +814,7 @@ const styles = StyleSheet.create({
   },
   securityFooter: {
     fontSize: 11,
-    fontWeight: '600',
+    fontFamily: FONT_FAMILIES.semibold,
   },
   modalBackdrop: {
     flex: 1,
@@ -801,17 +829,18 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 18,
-    fontWeight: '800',
+    fontFamily: FONT_FAMILIES.extrabold,
     marginBottom: 6,
   },
   modalSubtitle: {
     fontSize: 12,
+    fontFamily: FONT_FAMILIES.regular,
     marginBottom: 14,
     lineHeight: 18,
   },
   modalFeedback: {
     fontSize: 12,
-    fontWeight: '600',
+    fontFamily: FONT_FAMILIES.semibold,
     marginBottom: 10,
   },
   modalInput: {
@@ -819,6 +848,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     paddingHorizontal: 12,
     fontSize: 13,
+    fontFamily: FONT_FAMILIES.regular,
     marginBottom: 10,
   },
   modalActions: {

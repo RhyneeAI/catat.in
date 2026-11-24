@@ -12,6 +12,8 @@ import { Feather, FontAwesome5 } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import Animated, { useAnimatedRef } from 'react-native-reanimated';
 import Sortable, { SortableGridRenderItem } from 'react-native-sortables';
+import { ScalePressable } from '../components/ScalePressable';
+import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import {
   addBlockToNote,
@@ -30,6 +32,7 @@ import {
   BADGE_PALETTES,
   BADGE_VARIANT_ORDER,
   cycleBadgeVariant,
+  FONT_FAMILIES,
   NOTE_COLOR_TINTS,
   resolveBadgeColors,
   resolveNoteCardBackground,
@@ -71,6 +74,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
   onMoveToTrash,
 }) => {
   const { theme, mode } = useTheme();
+  const { t } = useLanguage();
   const scrollableRef = useAnimatedRef<Animated.ScrollView>();
   const [title, setTitle] = useState(note.title);
   const [blocks, setBlocks] = useState<NoteBlock[]>(note.content);
@@ -384,18 +388,18 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
           },
         ]}
       >
-        <Pressable onPress={handleBackPress} style={styles.backBtn}>
+        <ScalePressable onPress={handleBackPress} style={styles.backBtn}>
           <Feather name="chevron-left" size={24} color={theme.colors.textPrimary} />
-        </Pressable>
+        </ScalePressable>
         <Text style={[styles.topBarTitle, { color: theme.colors.textPrimary }]}>
-          Note Editor
+          {t.editor.title}
         </Text>
-        <Pressable
+        <ScalePressable
           onPress={() => onMoveToTrash(note.id)}
           style={styles.deleteTopBtn}
         >
           <Feather name="trash-2" size={18} color={theme.colors.danger} />
-        </Pressable>
+        </ScalePressable>
       </View>
 
       {/* Floating Meta & Quick Actions Bar matching Figma 82:6 */}
@@ -428,12 +432,12 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
               { color: theme.colors.primaryDeep },
             ]}
           >
-            {saveStatus === 'saving' ? 'Menyimpan...' : 'Tersimpan otomatis'}
+            {saveStatus === 'saving' ? t.editor.saving : t.editor.saved}
           </Text>
         </View>
 
         <View style={styles.quickActionsRow}>
-          <Pressable
+          <ScalePressable
             onPress={() => setReorderMode((prev) => !prev)}
             style={[
               styles.reorderTogglePill,
@@ -453,15 +457,15 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
             <Text
               style={{
                 fontSize: 11,
-                fontWeight: '700',
+                fontFamily: FONT_FAMILIES.bold,
                 color: reorderMode ? '#FFFFFF' : theme.colors.primaryDeep,
               }}
             >
-              {reorderMode ? 'Selesai' : 'Atur'}
+              {reorderMode ? t.editor.done : t.editor.reorder}
             </Text>
-          </Pressable>
+          </ScalePressable>
 
-          <Pressable
+          <ScalePressable
             onPress={() => {
               const nextPinned = !isPinned;
               setIsPinned(nextPinned);
@@ -485,9 +489,9 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                   : theme.colors.textSecondary
               }
             />
-          </Pressable>
+          </ScalePressable>
 
-          <Pressable
+          <ScalePressable
             onPress={() => setTintPickerVisible(true)}
             style={[
               styles.quickActionBtn,
@@ -499,9 +503,9 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
               size={13}
               color={theme.colors.textSecondary}
             />
-          </Pressable>
+          </ScalePressable>
 
-          <Pressable
+          <ScalePressable
             onPress={() => handleAddBlock('lead')}
             style={[
               styles.quickActionBtn,
@@ -513,7 +517,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
               size={15}
               color={theme.colors.textSecondary}
             />
-          </Pressable>
+          </ScalePressable>
         </View>
       </View>
 
@@ -584,12 +588,12 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
         </View>
 
         <Text style={[styles.timestampMeta, { color: theme.colors.textMuted }]}>
-          Diedit {editedTimeStr} • {wordCount} kata
+          {t.editor.editedAt} {editedTimeStr} • {wordCount} {t.editor.words}
         </Text>
       </View>
 
       <Text style={[styles.badgeHintText, { color: theme.colors.textMuted }]}>
-        Ketuk badge untuk ganti warna • Hold bar blok untuk geser bebas ke urutan mana pun
+        {t.editor.hint}
       </Text>
 
       {uploadError ? (
@@ -1502,7 +1506,7 @@ const styles = StyleSheet.create({
   },
   topBarTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: FONT_FAMILIES.bold,
   },
   deleteTopBtn: {
     padding: 6,
@@ -1621,7 +1625,7 @@ const styles = StyleSheet.create({
   },
   noteTitleInput: {
     fontSize: 22,
-    fontWeight: '800',
+    fontFamily: FONT_FAMILIES.extrabold,
     marginVertical: 10,
     lineHeight: 28,
   },
@@ -1669,10 +1673,11 @@ const styles = StyleSheet.create({
   leadTitleInput: {
     flex: 1,
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: FONT_FAMILIES.bold,
   },
   leadBodyInput: {
     fontSize: 13,
+    fontFamily: FONT_FAMILIES.regular,
     lineHeight: 20,
   },
   calloutCard: {
@@ -1694,12 +1699,12 @@ const styles = StyleSheet.create({
   },
   calloutTitleInput: {
     fontSize: 13.5,
-    fontWeight: '700',
+    fontFamily: FONT_FAMILIES.bold,
     marginBottom: 4,
   },
   calloutBodyInput: {
     fontSize: 12.5,
-    fontStyle: 'italic',
+    fontFamily: FONT_FAMILIES.italic,
     lineHeight: 18,
   },
   checklistSection: {
@@ -1790,12 +1795,13 @@ const styles = StyleSheet.create({
   },
   headingBlockInput: {
     fontSize: 15,
-    fontWeight: '700',
+    fontFamily: FONT_FAMILIES.bold,
     marginTop: 6,
     marginBottom: 4,
   },
   paragraphBlockInput: {
     fontSize: 13.5,
+    fontFamily: FONT_FAMILIES.regular,
     lineHeight: 21,
     marginBottom: 10,
   },

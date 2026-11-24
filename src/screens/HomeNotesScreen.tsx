@@ -1,8 +1,10 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   Modal,
-  Pressable,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,16 +12,23 @@ import {
   View,
 } from 'react-native';
 import { Feather, FontAwesome5 } from '@expo/vector-icons';
-import Animated, { useAnimatedRef } from 'react-native-reanimated';
+import Animated, { FadeInDown, useAnimatedRef } from 'react-native-reanimated';
 import Sortable, { SortableGridRenderItem } from 'react-native-sortables';
+import { ScalePressable } from '../components/ScalePressable';
+import { HomeNotesSkeleton } from '../components/SkeletonLoader';
+import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import {
+  DEFAULT_PAGE_SIZE,
   filterAndSplitNotes,
   formatRelativeTime,
   getNotePrimaryBadge,
+  nextPageCount,
+  paginateItems,
   summarizeNoteCard,
 } from '../services/notesService';
 import {
+  FONT_FAMILIES,
   resolveBadgeColors,
   resolveNoteCardBackground,
 } from '../theme/theme';
@@ -29,6 +38,7 @@ interface HomeNotesScreenProps {
   notes: Note[];
   categories: Category[];
   layoutMode: LayoutMode;
+  isLoading?: boolean;
   onToggleLayoutMode: () => void;
   onSelectNote: (note: Note) => void;
   onCreateNote: () => void;
@@ -54,6 +64,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
   notes,
   categories,
   layoutMode,
+  isLoading = false,
   onToggleLayoutMode,
   onSelectNote,
   onCreateNote,
@@ -64,10 +75,14 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
   userInitials = 'CI',
 }) => {
   const { theme, mode } = useTheme();
+  const { t } = useLanguage();
   const scrollableRef = useAnimatedRef<Animated.ScrollView>();
   const keyExtractor = useCallback((item: Note) => item.id, []);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('Semua');
+  const [visibleOthersCount, setVisibleOthersCount] = useState<number>(
+    DEFAULT_PAGE_SIZE
+  );
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [categoryModalVisible, setCategoryModalVisible] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
@@ -76,9 +91,37 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
     () =>
       filterAndSplitNotes(notes, {
         searchQuery,
-        categoryName: selectedCategory,
+        categoryName: selectedCategory === 'All' ? 'Semua' : selectedCategory,
       }),
     [notes, searchQuery, selectedCategory]
+  );
+
+  // Reset pagination slice when search or category filter changes
+  useEffect(() => {
+    setVisibleOthersCount(DEFAULT_PAGE_SIZE);
+  }, [searchQuery, selectedCategory]);
+
+  const paginatedOthers = useMemo(
+    () => paginateItems(others, visibleOthersCount),
+    [others, visibleOthersCount]
+  );
+
+  const handleScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (!paginatedOthers.hasMore) {
+        return;
+      }
+      const { layoutMeasurement, contentOffset, contentSize } =
+        event.nativeEvent;
+      const nearBottom =
+        layoutMeasurement.height + contentOffset.y >= contentSize.height - 140;
+      if (nearBottom) {
+        setVisibleOthersCount((prev) =>
+          nextPageCount(prev, others.length, DEFAULT_PAGE_SIZE)
+        );
+      }
+    },
+    [others.length, paginatedOthers.hasMore]
   );
 
   const categoryChips = useMemo(() => {
@@ -126,7 +169,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
               numberOfLines={2}
               style={[styles.cardTitle, { color: theme.colors.textPrimary }]}
             >
-              {note.title || 'Catatan Tanpa Judul'}
+              {note.title || t.common.untitledNote}
             </Text>
             <Sortable.Touchable
               onTap={() => onTogglePinNote(note)}
@@ -240,7 +283,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                   { color: theme.colors.textSecondary },
                 ]}
               >
-                {summary.snippet || 'Ketuk untuk mulai menulis...'}
+                {summary.snippet || t.home.tapToWrite}
               </Text>
             )}
           </View>
@@ -267,7 +310,15 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
         </Sortable.Touchable>
       );
     },
-    [failedImages, mode, onSelectNote, onTogglePinNote, theme.colors]
+    [
+      failedImages,
+      mode,
+      onSelectNote,
+      onTogglePinNote,
+      t.common.untitledNote,
+      t.home.tapToWrite,
+      theme.colors,
+    ]
   );
 
   return (
@@ -286,7 +337,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
           HOME<Text style={{ color: theme.colors.primary }}>NOTES</Text>
         </Text>
         <View style={styles.topBarActions}>
-          <Pressable
+          <ScalePressable
             onPress={() => onNavigateTab('profile')}
             style={[
               styles.avatarCircle,
@@ -296,314 +347,362 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
             <Text style={[styles.avatarText, { color: theme.colors.primaryDeep }]}>
               {userInitials}
             </Text>
-          </Pressable>
+          </ScalePressable>
         </View>
       </View>
 
       <Animated.ScrollView
         ref={scrollableRef}
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Search & Layout Toggle Bar matching Figma 82:316 */}
-        <View
-          style={[
-            styles.searchBar,
-            {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
-            },
-          ]}
-        >
-          <Feather
-            name="search"
-            size={16}
-            color={theme.colors.textMuted}
-            style={{ marginRight: 8 }}
-          />
-          <TextInput
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Cari catatan, checklist, label..."
-            placeholderTextColor={theme.colors.textMuted}
-            style={[styles.searchInput, { color: theme.colors.textPrimary }]}
-          />
-          <Pressable
-            onPress={onToggleLayoutMode}
-            style={[
-              styles.layoutToggleBtn,
-              { backgroundColor: theme.colors.surfaceMuted },
-            ]}
-          >
-            <Feather
-              name={layoutMode === 'grid' ? 'grid' : 'list'}
-              size={14}
-              color={theme.colors.primaryDeep}
-              style={{ marginRight: 5 }}
-            />
-            <Text
+        {isLoading ? (
+          <HomeNotesSkeleton layoutMode={layoutMode} />
+        ) : (
+          <>
+            {/* Search & Layout Toggle Bar matching Figma 82:316 */}
+            <Animated.View
+              entering={FadeInDown.duration(220)}
               style={[
-                styles.layoutToggleText,
-                { color: theme.colors.primaryDeep },
-              ]}
-            >
-              {layoutMode === 'grid' ? 'Grid' : 'List'}
-            </Text>
-          </Pressable>
-        </View>
-
-        {/* Horizontal Category Chips */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipsScroll}
-        >
-          {categoryChips.map((chip) => {
-            const active = selectedCategory === chip;
-            const iconName = getCategoryIconName(chip);
-            return (
-              <Pressable
-                key={chip}
-                onPress={() => setSelectedCategory(chip)}
-                style={[
-                  styles.filterChip,
-                  {
-                    backgroundColor: active
-                      ? theme.colors.primaryHighlight
-                      : theme.colors.surface,
-                    borderColor: active
-                      ? theme.colors.primary
-                      : theme.colors.border,
-                  },
-                ]}
-              >
-                {iconName ? (
-                  <FontAwesome5
-                    name={iconName}
-                    size={11}
-                    color={
-                      active
-                        ? theme.colors.primaryDeep
-                        : theme.colors.textSecondary
-                    }
-                    style={{ marginRight: 5 }}
-                  />
-                ) : null}
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    {
-                      color: active
-                        ? theme.colors.primaryDeep
-                        : theme.colors.textSecondary,
-                    },
-                  ]}
-                >
-                  {chip}
-                </Text>
-              </Pressable>
-            );
-          })}
-
-          <Pressable
-            onPress={() => setCategoryModalVisible(true)}
-            style={[
-              styles.filterChip,
-              {
-                backgroundColor: theme.colors.surfaceMuted,
-                borderColor: theme.colors.border,
-              },
-            ]}
-          >
-            <Feather
-              name="plus"
-              size={12}
-              color={theme.colors.primaryDeep}
-              style={{ marginRight: 4 }}
-            />
-            <Text
-              style={[
-                styles.filterChipText,
-                { color: theme.colors.primaryDeep },
-              ]}
-            >
-              Kategori
-            </Text>
-          </Pressable>
-
-          <View
-            style={[
-              styles.syncedBadge,
-              { backgroundColor: theme.colors.calloutBackground },
-            ]}
-          >
-            <FontAwesome5
-              name="cloud"
-              size={11}
-              color={theme.colors.primaryDeep}
-              style={{ marginRight: 5 }}
-            />
-            <Text
-              style={[
-                styles.syncedBadgeText,
-                { color: theme.colors.primaryDeep },
-              ]}
-            >
-              Tersinkron
-            </Text>
-          </View>
-        </ScrollView>
-
-        {/* PINNED Section (Hold & Drag Sortable Grid/List) */}
-        {pinned.length > 0 ? (
-          <View style={styles.sectionBlock}>
-            <View style={styles.sectionHeaderRow}>
-              <FontAwesome5
-                name="thumbtack"
-                size={11}
-                color={theme.colors.primaryDeep}
-              />
-              <Text
-                style={[
-                  styles.sectionHeaderTitle,
-                  { color: theme.colors.primaryDeep },
-                ]}
-              >
-                PINNED
-              </Text>
-              <View
-                style={[
-                  styles.sectionCountBadge,
-                  { backgroundColor: theme.colors.chipBackground },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.sectionCountText,
-                    { color: theme.colors.primaryDeep },
-                  ]}
-                >
-                  {pinned.length}
-                </Text>
-              </View>
-            </View>
-            <Sortable.Grid
-              columns={layoutMode === 'grid' ? 2 : 1}
-              data={pinned}
-              keyExtractor={keyExtractor}
-              renderItem={renderNoteCard}
-              rowGap={12}
-              columnGap={12}
-              dragActivationDelay={200}
-              reorderTriggerOrigin="touch"
-              activeItemScale={1.03}
-              inactiveItemOpacity={0.75}
-              activeItemShadowOpacity={0.18}
-              showDropIndicator
-              dropIndicatorStyle={{
-                backgroundColor: 'rgba(14, 165, 233, 0.12)',
-                borderColor: theme.colors.primary,
-                borderRadius: 18,
-                borderStyle: 'dashed',
-                borderWidth: 2,
-                flex: 1,
-              }}
-              scrollableRef={scrollableRef}
-              onDragEnd={({ data }) => onReorderSectionNotes('pinned', data)}
-            />
-          </View>
-        ) : null}
-
-        {/* LAINNYA Section (Hold & Drag Sortable Grid/List) */}
-        <View style={styles.sectionBlock}>
-          <View style={styles.sectionHeaderRow}>
-            <Text
-              style={[
-                styles.sectionHeaderTitle,
-                { color: theme.colors.textSecondary },
-              ]}
-            >
-              LAINNYA
-            </Text>
-            <View
-              style={[
-                styles.sectionCountBadge,
-                { backgroundColor: theme.colors.chipBackground },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.sectionCountText,
-                  { color: theme.colors.textSecondary },
-                ]}
-              >
-                {others.length}
-              </Text>
-            </View>
-          </View>
-          {others.length === 0 && pinned.length === 0 ? (
-            <View
-              style={[
-                styles.emptyStateBox,
+                styles.searchBar,
                 {
                   backgroundColor: theme.colors.surface,
                   borderColor: theme.colors.border,
                 },
               ]}
             >
-              <Text
+              <Feather
+                name="search"
+                size={16}
+                color={theme.colors.textMuted}
+                style={{ marginRight: 8 }}
+              />
+              <TextInput
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder={t.home.searchPlaceholder}
+                placeholderTextColor={theme.colors.textMuted}
+                style={[styles.searchInput, { color: theme.colors.textPrimary }]}
+              />
+              <ScalePressable
+                onPress={onToggleLayoutMode}
                 style={[
-                  styles.emptyStateTitle,
-                  { color: theme.colors.textPrimary },
+                  styles.layoutToggleBtn,
+                  { backgroundColor: theme.colors.surfaceMuted },
                 ]}
               >
-                Belum ada catatan
-              </Text>
-              <Text
+                <Feather
+                  name={layoutMode === 'grid' ? 'grid' : 'list'}
+                  size={14}
+                  color={theme.colors.primaryDeep}
+                  style={{ marginRight: 5 }}
+                />
+                <Text
+                  style={[
+                    styles.layoutToggleText,
+                    { color: theme.colors.primaryDeep },
+                  ]}
+                >
+                  {layoutMode === 'grid' ? t.home.grid : t.home.list}
+                </Text>
+              </ScalePressable>
+            </Animated.View>
+
+            {/* Horizontal Category Chips */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipsScroll}
+            >
+              {categoryChips.map((chip) => {
+                const active = selectedCategory === chip;
+                const iconName = getCategoryIconName(chip);
+                const chipDisplay =
+                  chip === 'Semua' ? t.home.allCategory : chip;
+                return (
+                  <ScalePressable
+                    key={chip}
+                    onPress={() => setSelectedCategory(chip)}
+                    style={[
+                      styles.filterChip,
+                      {
+                        backgroundColor: active
+                          ? theme.colors.primaryHighlight
+                          : theme.colors.surface,
+                        borderColor: active
+                          ? theme.colors.primary
+                          : theme.colors.border,
+                      },
+                    ]}
+                  >
+                    {iconName ? (
+                      <FontAwesome5
+                        name={iconName}
+                        size={11}
+                        color={
+                          active
+                            ? theme.colors.primaryDeep
+                            : theme.colors.textSecondary
+                        }
+                        style={{ marginRight: 5 }}
+                      />
+                    ) : null}
+                    <Text
+                      style={[
+                        styles.filterChipText,
+                        {
+                          color: active
+                            ? theme.colors.primaryDeep
+                            : theme.colors.textSecondary,
+                        },
+                      ]}
+                    >
+                      {chipDisplay}
+                    </Text>
+                  </ScalePressable>
+                );
+              })}
+
+              <ScalePressable
+                onPress={() => setCategoryModalVisible(true)}
                 style={[
-                  styles.emptyStateDesc,
-                  { color: theme.colors.textMuted },
+                  styles.filterChip,
+                  {
+                    backgroundColor: theme.colors.surfaceMuted,
+                    borderColor: theme.colors.border,
+                  },
                 ]}
               >
-                Ketuk tombol + di kanan bawah untuk membuat catatan baru.
-              </Text>
-            </View>
-          ) : (
-            <Sortable.Grid
-              columns={layoutMode === 'grid' ? 2 : 1}
-              data={others}
-              keyExtractor={keyExtractor}
-              renderItem={renderNoteCard}
-              rowGap={12}
-              columnGap={12}
-              dragActivationDelay={200}
-              reorderTriggerOrigin="touch"
-              activeItemScale={1.03}
-              inactiveItemOpacity={0.75}
-              activeItemShadowOpacity={0.18}
-              showDropIndicator
-              dropIndicatorStyle={{
-                backgroundColor: 'rgba(14, 165, 233, 0.12)',
-                borderColor: theme.colors.primary,
-                borderRadius: 18,
-                borderStyle: 'dashed',
-                borderWidth: 2,
-                flex: 1,
-              }}
-              scrollableRef={scrollableRef}
-              onDragEnd={({ data }) => onReorderSectionNotes('others', data)}
-            />
-          )}
-        </View>
+                <Feather
+                  name="plus"
+                  size={12}
+                  color={theme.colors.primaryDeep}
+                  style={{ marginRight: 4 }}
+                />
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    { color: theme.colors.primaryDeep },
+                  ]}
+                >
+                  {t.home.addCategory}
+                </Text>
+              </ScalePressable>
+
+              <View
+                style={[
+                  styles.syncedBadge,
+                  { backgroundColor: theme.colors.calloutBackground },
+                ]}
+              >
+                <FontAwesome5
+                  name="cloud"
+                  size={11}
+                  color={theme.colors.primaryDeep}
+                  style={{ marginRight: 5 }}
+                />
+                <Text
+                  style={[
+                    styles.syncedBadgeText,
+                    { color: theme.colors.primaryDeep },
+                  ]}
+                >
+                  {t.home.synced}
+                </Text>
+              </View>
+            </ScrollView>
+
+            {/* PINNED Section (Hold & Drag Sortable Grid/List) */}
+            {pinned.length > 0 ? (
+              <Animated.View
+                entering={FadeInDown.delay(40).duration(240)}
+                style={styles.sectionBlock}
+              >
+                <View style={styles.sectionHeaderRow}>
+                  <FontAwesome5
+                    name="thumbtack"
+                    size={11}
+                    color={theme.colors.primaryDeep}
+                  />
+                  <Text
+                    style={[
+                      styles.sectionHeaderTitle,
+                      { color: theme.colors.primaryDeep },
+                    ]}
+                  >
+                    {t.home.pinned}
+                  </Text>
+                  <View
+                    style={[
+                      styles.sectionCountBadge,
+                      { backgroundColor: theme.colors.chipBackground },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.sectionCountText,
+                        { color: theme.colors.primaryDeep },
+                      ]}
+                    >
+                      {pinned.length}
+                    </Text>
+                  </View>
+                </View>
+                <Sortable.Grid
+                  columns={layoutMode === 'grid' ? 2 : 1}
+                  data={pinned}
+                  keyExtractor={keyExtractor}
+                  renderItem={renderNoteCard}
+                  rowGap={12}
+                  columnGap={12}
+                  dragActivationDelay={200}
+                  reorderTriggerOrigin="touch"
+                  activeItemScale={1.03}
+                  inactiveItemOpacity={0.75}
+                  activeItemShadowOpacity={0.18}
+                  showDropIndicator
+                  dropIndicatorStyle={{
+                    backgroundColor: 'rgba(14, 165, 233, 0.12)',
+                    borderColor: theme.colors.primary,
+                    borderRadius: 18,
+                    borderStyle: 'dashed',
+                    borderWidth: 2,
+                    flex: 1,
+                  }}
+                  scrollableRef={scrollableRef}
+                  onDragEnd={({ data }) => onReorderSectionNotes('pinned', data)}
+                />
+              </Animated.View>
+            ) : null}
+
+            {/* LAINNYA Section (Hold & Drag Sortable Grid/List + Lazy Loading) */}
+            <Animated.View
+              entering={FadeInDown.delay(80).duration(240)}
+              style={styles.sectionBlock}
+            >
+              <View style={styles.sectionHeaderRow}>
+                <Text
+                  style={[
+                    styles.sectionHeaderTitle,
+                    { color: theme.colors.textSecondary },
+                  ]}
+                >
+                  {t.home.others}
+                </Text>
+                <View
+                  style={[
+                    styles.sectionCountBadge,
+                    { backgroundColor: theme.colors.chipBackground },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.sectionCountText,
+                      { color: theme.colors.textSecondary },
+                    ]}
+                  >
+                    {others.length}
+                  </Text>
+                </View>
+              </View>
+              {others.length === 0 && pinned.length === 0 ? (
+                <View
+                  style={[
+                    styles.emptyStateBox,
+                    {
+                      backgroundColor: theme.colors.surface,
+                      borderColor: theme.colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.emptyStateTitle,
+                      { color: theme.colors.textPrimary },
+                    ]}
+                  >
+                    {t.home.emptyTitle}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.emptyStateDesc,
+                      { color: theme.colors.textMuted },
+                    ]}
+                  >
+                    {t.home.emptyDesc}
+                  </Text>
+                </View>
+              ) : (
+                <>
+                  <Sortable.Grid
+                    columns={layoutMode === 'grid' ? 2 : 1}
+                    data={paginatedOthers.visibleItems}
+                    keyExtractor={keyExtractor}
+                    renderItem={renderNoteCard}
+                    rowGap={12}
+                    columnGap={12}
+                    dragActivationDelay={200}
+                    reorderTriggerOrigin="touch"
+                    activeItemScale={1.03}
+                    inactiveItemOpacity={0.75}
+                    activeItemShadowOpacity={0.18}
+                    showDropIndicator
+                    dropIndicatorStyle={{
+                      backgroundColor: 'rgba(14, 165, 233, 0.12)',
+                      borderColor: theme.colors.primary,
+                      borderRadius: 18,
+                      borderStyle: 'dashed',
+                      borderWidth: 2,
+                      flex: 1,
+                    }}
+                    scrollableRef={scrollableRef}
+                    onDragEnd={({ data }) =>
+                      onReorderSectionNotes('others', [
+                        ...data,
+                        ...others.slice(data.length),
+                      ])
+                    }
+                  />
+                  {paginatedOthers.hasMore ? (
+                    <ScalePressable
+                      onPress={() =>
+                        setVisibleOthersCount((prev) =>
+                          nextPageCount(prev, others.length, DEFAULT_PAGE_SIZE)
+                        )
+                      }
+                      style={styles.lazyLoadFooter}
+                    >
+                      <ActivityIndicator
+                        size="small"
+                        color={theme.colors.primary}
+                      />
+                      <Text
+                        style={[
+                          styles.lazyLoadText,
+                          { color: theme.colors.textMuted },
+                        ]}
+                      >
+                        {t.common.loadingMore} ({paginatedOthers.remainingCount})
+                      </Text>
+                    </ScalePressable>
+                  ) : null}
+                </>
+              )}
+            </Animated.View>
+          </>
+        )}
       </Animated.ScrollView>
 
       {/* Floating Action Button (+) */}
-      <Pressable
+      <ScalePressable
         onPress={onCreateNote}
+        scaleTo={0.92}
         style={[styles.fab, { backgroundColor: theme.colors.primary }]}
       >
         <Feather name="plus" size={26} color="#FFFFFF" />
-      </Pressable>
+      </ScalePressable>
 
       {/* Bottom Navigation Bar matching Figma 82:316 */}
       <View
@@ -615,7 +714,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
           },
         ]}
       >
-        <Pressable
+        <ScalePressable
           onPress={() => onNavigateTab('notes')}
           style={styles.bottomNavItem}
         >
@@ -623,14 +722,17 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
           <Text
             style={[
               styles.bottomNavLabel,
-              { color: theme.colors.primary, fontWeight: '700' },
+              {
+                color: theme.colors.primary,
+                fontFamily: FONT_FAMILIES.bold,
+              },
             ]}
           >
-            Notes
+            {t.home.navNotes}
           </Text>
-        </Pressable>
+        </ScalePressable>
 
-        <Pressable
+        <ScalePressable
           onPress={() => onCreateNote()}
           style={styles.bottomNavItem}
         >
@@ -638,11 +740,11 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
           <Text
             style={[styles.bottomNavLabel, { color: theme.colors.textMuted }]}
           >
-            Compose
+            {t.home.navCompose}
           </Text>
-        </Pressable>
+        </ScalePressable>
 
-        <Pressable
+        <ScalePressable
           onPress={() => onNavigateTab('trash')}
           style={styles.bottomNavItem}
         >
@@ -650,9 +752,9 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
           <Text
             style={[styles.bottomNavLabel, { color: theme.colors.textMuted }]}
           >
-            Trash
+            {t.home.navTrash}
           </Text>
-        </Pressable>
+        </ScalePressable>
       </View>
 
       {/* Add Category Modal */}
@@ -675,12 +777,12 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
             <Text
               style={[styles.modalTitle, { color: theme.colors.textPrimary }]}
             >
-              Tambah Kategori Baru
+              {t.home.newCategoryTitle}
             </Text>
             <TextInput
               value={newCategoryName}
               onChangeText={setNewCategoryName}
-              placeholder="Mis. Skripsi, Desain, Keuangan..."
+              placeholder={t.home.newCategoryPlaceholder}
               placeholderTextColor={theme.colors.textMuted}
               style={[
                 styles.modalInput,
@@ -691,26 +793,35 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
               ]}
             />
             <View style={styles.modalActions}>
-              <Pressable
+              <ScalePressable
                 onPress={() => setCategoryModalVisible(false)}
                 style={[
                   styles.modalBtn,
                   { backgroundColor: theme.colors.surfaceMuted },
                 ]}
               >
-                <Text style={{ color: theme.colors.textSecondary }}>Batal</Text>
-              </Pressable>
-              <Pressable
+                <Text
+                  style={{
+                    color: theme.colors.textSecondary,
+                    fontFamily: FONT_FAMILIES.semibold,
+                  }}
+                >
+                  {t.common.cancel}
+                </Text>
+              </ScalePressable>
+              <ScalePressable
                 onPress={handleAddCategory}
                 style={[
                   styles.modalBtn,
                   { backgroundColor: theme.colors.primary },
                 ]}
               >
-                <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>
-                  Simpan
+                <Text
+                  style={{ color: '#FFFFFF', fontFamily: FONT_FAMILIES.bold }}
+                >
+                  {t.common.save}
                 </Text>
-              </Pressable>
+              </ScalePressable>
             </View>
           </View>
         </View>
@@ -733,7 +844,7 @@ const styles = StyleSheet.create({
   },
   topBarTitle: {
     fontSize: 17,
-    fontWeight: '800',
+    fontFamily: FONT_FAMILIES.extrabold,
     letterSpacing: -0.3,
   },
   topBarActions: {
@@ -750,7 +861,7 @@ const styles = StyleSheet.create({
   },
   avatarText: {
     fontSize: 12,
-    fontWeight: '800',
+    fontFamily: FONT_FAMILIES.extrabold,
   },
   scrollContent: {
     paddingHorizontal: 16,
@@ -769,6 +880,7 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     fontSize: 13,
+    fontFamily: FONT_FAMILIES.regular,
   },
   layoutToggleBtn: {
     flexDirection: 'row',
@@ -780,7 +892,7 @@ const styles = StyleSheet.create({
   },
   layoutToggleText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: FONT_FAMILIES.bold,
   },
   chipsScroll: {
     flexDirection: 'row',
@@ -798,7 +910,7 @@ const styles = StyleSheet.create({
   },
   filterChipText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONT_FAMILIES.bold,
   },
   syncedBadge: {
     flexDirection: 'row',
@@ -809,7 +921,7 @@ const styles = StyleSheet.create({
   },
   syncedBadgeText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: FONT_FAMILIES.bold,
   },
   sectionBlock: {
     marginBottom: 20,
@@ -822,7 +934,7 @@ const styles = StyleSheet.create({
   },
   sectionHeaderTitle: {
     fontSize: 11,
-    fontWeight: '800',
+    fontFamily: FONT_FAMILIES.extrabold,
     letterSpacing: 0.6,
   },
   sectionCountBadge: {
@@ -832,7 +944,7 @@ const styles = StyleSheet.create({
   },
   sectionCountText: {
     fontSize: 10,
-    fontWeight: '800',
+    fontFamily: FONT_FAMILIES.extrabold,
   },
   noteCard: {
     borderRadius: 18,
@@ -848,7 +960,7 @@ const styles = StyleSheet.create({
   cardTitle: {
     flex: 1,
     fontSize: 14,
-    fontWeight: '700',
+    fontFamily: FONT_FAMILIES.bold,
     lineHeight: 19,
     marginRight: 6,
   },
@@ -866,7 +978,7 @@ const styles = StyleSheet.create({
   },
   categoryBadgeText: {
     fontSize: 10,
-    fontWeight: '700',
+    fontFamily: FONT_FAMILIES.bold,
   },
   cardThumbnail: {
     width: '100%',
@@ -895,13 +1007,16 @@ const styles = StyleSheet.create({
   checklistText: {
     flex: 1,
     fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.regular,
   },
   bulletText: {
     fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.regular,
     lineHeight: 16,
   },
   snippetText: {
     fontSize: 12,
+    fontFamily: FONT_FAMILIES.regular,
     lineHeight: 17,
   },
   cardFooterRow: {
@@ -912,6 +1027,18 @@ const styles = StyleSheet.create({
   },
   timestampText: {
     fontSize: 10.5,
+    fontFamily: FONT_FAMILIES.regular,
+  },
+  lazyLoadFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+  },
+  lazyLoadText: {
+    fontSize: 12,
+    fontFamily: FONT_FAMILIES.medium,
   },
   emptyStateBox: {
     borderRadius: 18,
@@ -921,11 +1048,12 @@ const styles = StyleSheet.create({
   },
   emptyStateTitle: {
     fontSize: 15,
-    fontWeight: '700',
+    fontFamily: FONT_FAMILIES.bold,
     marginBottom: 6,
   },
   emptyStateDesc: {
     fontSize: 12,
+    fontFamily: FONT_FAMILIES.regular,
     textAlign: 'center',
   },
   fab: {
@@ -959,6 +1087,7 @@ const styles = StyleSheet.create({
   },
   bottomNavLabel: {
     fontSize: 11,
+    fontFamily: FONT_FAMILIES.medium,
     marginTop: 2,
   },
   modalBackdrop: {
@@ -974,7 +1103,7 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 16,
-    fontWeight: '800',
+    fontFamily: FONT_FAMILIES.extrabold,
     marginBottom: 12,
   },
   modalInput: {
@@ -982,6 +1111,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     paddingHorizontal: 12,
     fontSize: 13,
+    fontFamily: FONT_FAMILIES.regular,
     marginBottom: 14,
   },
   modalActions: {

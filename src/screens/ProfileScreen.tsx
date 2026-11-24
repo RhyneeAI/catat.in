@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Pressable,
   ScrollView,
   StyleSheet,
   Switch,
@@ -9,12 +8,16 @@ import {
   View,
 } from 'react-native';
 import { Feather, FontAwesome5 } from '@expo/vector-icons';
+import Animated, { FadeInDown } from 'react-native-reanimated';
+import { ScalePressable } from '../components/ScalePressable';
+import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import {
   computeUserNoteStats,
   getInitials,
   updateUserProfile,
 } from '../services/profileService';
+import { FONT_FAMILIES } from '../theme/theme';
 import { Category, Note, UserProfile } from '../types/models';
 
 interface ProfileScreenProps {
@@ -37,6 +40,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onLogout,
 }) => {
   const { theme, mode, toggleTheme } = useTheme();
+  const { language, setLanguage, t } = useLanguage();
   const [fullName, setFullName] = useState(profile.full_name || '');
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -52,7 +56,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         full_name: fullName.trim() || 'Pengguna CATAT.IN',
       });
       onProfileUpdated({ ...updated, email: profile.email });
-      setFeedback('Profil berhasil disimpan.');
+      setFeedback(t.profile.profileSaved);
     } catch (err: unknown) {
       setFeedback(
         err instanceof Error ? err.message : 'Gagal memperbarui profil.'
@@ -74,18 +78,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           },
         ]}
       >
-        <Pressable onPress={onBack} style={styles.backBtn}>
+        <ScalePressable onPress={onBack} style={styles.backBtn}>
           <Feather name="chevron-left" size={24} color={theme.colors.textPrimary} />
-        </Pressable>
+        </ScalePressable>
         <Text style={[styles.topBarTitle, { color: theme.colors.textPrimary }]}>
-          Profile & Settings
+          {t.profile.title}
         </Text>
         <View style={{ width: 32 }} />
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* Hero Profile Card */}
-        <View
+        <Animated.View
+          entering={FadeInDown.duration(260)}
           style={[
             styles.profileCard,
             {
@@ -135,13 +140,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 { color: theme.colors.primaryDeep },
               ]}
             >
-              Real-time Cloud Sync Active
+              {t.profile.cloudActive}
             </Text>
           </View>
-        </View>
+        </Animated.View>
 
         {/* Note Statistics Grid */}
-        <View style={styles.statsGrid}>
+        <Animated.View
+          entering={FadeInDown.delay(60).duration(260)}
+          style={styles.statsGrid}
+        >
           <View
             style={[
               styles.statCard,
@@ -155,7 +163,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               {stats.activeCount}
             </Text>
             <Text style={[styles.statLabel, { color: theme.colors.textSecondary }]}>
-              Catatan Aktif
+              {t.profile.activeNotes}
             </Text>
           </View>
 
@@ -172,7 +180,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               {stats.pinnedCount}
             </Text>
             <Text style={[styles.statLabel, { color: theme.colors.textSecondary }]}>
-              Disematkan
+              {t.profile.pinnedNotes}
             </Text>
           </View>
 
@@ -189,7 +197,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               {stats.categoryCount}
             </Text>
             <Text style={[styles.statLabel, { color: theme.colors.textSecondary }]}>
-              Kategori
+              {t.profile.categories}
             </Text>
           </View>
 
@@ -206,13 +214,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               {stats.trashCount}
             </Text>
             <Text style={[styles.statLabel, { color: theme.colors.textSecondary }]}>
-              Di Sampah
+              {t.profile.inTrash}
             </Text>
           </View>
-        </View>
+        </Animated.View>
 
         {/* Edit Profile Information */}
-        <View
+        <Animated.View
+          entering={FadeInDown.delay(100).duration(260)}
           style={[
             styles.sectionCard,
             {
@@ -222,7 +231,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           ]}
         >
           <Text style={[styles.sectionTitle, { color: theme.colors.textPrimary }]}>
-            Informasi Akun
+            {t.profile.accountInfo}
           </Text>
 
           {feedback ? (
@@ -237,12 +246,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           ) : null}
 
           <Text style={[styles.fieldLabel, { color: theme.colors.textSecondary }]}>
-            Nama Lengkap
+            {t.profile.fullName}
           </Text>
           <TextInput
             value={fullName}
             onChangeText={setFullName}
-            placeholder="Nama lengkap"
+            placeholder={t.profile.fullName}
             placeholderTextColor={theme.colors.textMuted}
             style={[
               styles.input,
@@ -253,7 +262,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             ]}
           />
 
-          <Pressable
+          <ScalePressable
             onPress={handleSaveProfile}
             disabled={saving}
             style={[
@@ -262,13 +271,97 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             ]}
           >
             <Text style={styles.saveBtnText}>
-              {saving ? 'Menyimpan...' : 'Simpan Perubahan'}
+              {saving ? t.profile.saving : t.profile.saveChanges}
             </Text>
-          </Pressable>
-        </View>
+          </ScalePressable>
+        </Animated.View>
+
+        {/* Language Preference Card (EN / ID) */}
+        <Animated.View
+          entering={FadeInDown.delay(140).duration(260)}
+          style={[
+            styles.sectionCard,
+            {
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+            },
+          ]}
+        >
+          <View style={styles.preferenceRow}>
+            <View style={{ flex: 1, marginRight: 12 }}>
+              <Text
+                style={[
+                  styles.sectionTitle,
+                  { color: theme.colors.textPrimary, marginBottom: 2 },
+                ]}
+              >
+                {t.profile.languageTitle}
+              </Text>
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontFamily: FONT_FAMILIES.regular,
+                  color: theme.colors.textMuted,
+                }}
+              >
+                {t.profile.languageDesc}
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.langSwitchContainer,
+                { backgroundColor: theme.colors.surfaceMuted },
+              ]}
+            >
+              <ScalePressable
+                onPress={() => setLanguage('id')}
+                style={[
+                  styles.langBtn,
+                  language === 'id' && { backgroundColor: theme.colors.primary },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.langBtnText,
+                    {
+                      color:
+                        language === 'id'
+                          ? '#FFFFFF'
+                          : theme.colors.textSecondary,
+                    },
+                  ]}
+                >
+                  ID
+                </Text>
+              </ScalePressable>
+              <ScalePressable
+                onPress={() => setLanguage('en')}
+                style={[
+                  styles.langBtn,
+                  language === 'en' && { backgroundColor: theme.colors.primary },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.langBtnText,
+                    {
+                      color:
+                        language === 'en'
+                          ? '#FFFFFF'
+                          : theme.colors.textSecondary,
+                    },
+                  ]}
+                >
+                  EN
+                </Text>
+              </ScalePressable>
+            </View>
+          </View>
+        </Animated.View>
 
         {/* Theme Appearance Card (Light / Dark Mode) */}
-        <View
+        <Animated.View
+          entering={FadeInDown.delay(180).duration(260)}
           style={[
             styles.sectionCard,
             {
@@ -280,12 +373,22 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <View style={styles.preferenceRow}>
             <View>
               <Text
-                style={[styles.sectionTitle, { color: theme.colors.textPrimary, marginBottom: 2 }]}
+                style={[
+                  styles.sectionTitle,
+                  { color: theme.colors.textPrimary, marginBottom: 2 },
+                ]}
               >
-                Mode Gelap (Dark Mode)
+                {t.profile.darkMode}
               </Text>
-              <Text style={{ fontSize: 12, color: theme.colors.textMuted }}>
-                Tema aktif saat ini: {mode === 'dark' ? 'Dark Slate' : 'Light Ice'}
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontFamily: FONT_FAMILIES.regular,
+                  color: theme.colors.textMuted,
+                }}
+              >
+                {t.profile.activeThemePrefix}{' '}
+                {mode === 'dark' ? 'Dark Slate' : 'Light Ice'}
               </Text>
             </View>
             <Switch
@@ -297,10 +400,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               }}
             />
           </View>
-        </View>
+        </Animated.View>
 
         {/* Logout Card */}
-        <Pressable
+        <ScalePressable
           onPress={onLogout}
           style={[
             styles.logoutButton,
@@ -313,10 +416,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Feather name="log-out" size={16} color={theme.colors.danger} />
             <Text style={[styles.logoutButtonText, { color: theme.colors.danger }]}>
-              Keluar dari Akun (Logout)
+              {t.profile.logout}
             </Text>
           </View>
-        </Pressable>
+        </ScalePressable>
       </ScrollView>
     </View>
   );
@@ -335,15 +438,11 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   backBtn: {
-    padding: 6,
-  },
-  backIcon: {
-    fontSize: 20,
-    fontWeight: '700',
+    padding: 4,
   },
   topBarTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: FONT_FAMILIES.bold,
   },
   scrollContent: {
     padding: 16,
@@ -366,15 +465,16 @@ const styles = StyleSheet.create({
   },
   avatarLargeText: {
     fontSize: 24,
-    fontWeight: '800',
+    fontFamily: FONT_FAMILIES.extrabold,
   },
   profileName: {
     fontSize: 18,
-    fontWeight: '800',
+    fontFamily: FONT_FAMILIES.extrabold,
     marginBottom: 2,
   },
   profileEmail: {
     fontSize: 12.5,
+    fontFamily: FONT_FAMILIES.regular,
     marginBottom: 10,
   },
   cloudBadge: {
@@ -386,7 +486,7 @@ const styles = StyleSheet.create({
   },
   cloudBadgeText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: FONT_FAMILIES.bold,
   },
   statsGrid: {
     flexDirection: 'row',
@@ -404,12 +504,12 @@ const styles = StyleSheet.create({
   },
   statValue: {
     fontSize: 22,
-    fontWeight: '800',
+    fontFamily: FONT_FAMILIES.extrabold,
     marginBottom: 2,
   },
   statLabel: {
     fontSize: 11.5,
-    fontWeight: '600',
+    fontFamily: FONT_FAMILIES.semibold,
   },
   sectionCard: {
     borderRadius: 18,
@@ -419,17 +519,17 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 14,
-    fontWeight: '800',
+    fontFamily: FONT_FAMILIES.extrabold,
     marginBottom: 12,
   },
   feedbackText: {
     fontSize: 12,
-    fontWeight: '600',
+    fontFamily: FONT_FAMILIES.semibold,
     marginBottom: 10,
   },
   fieldLabel: {
     fontSize: 12,
-    fontWeight: '600',
+    fontFamily: FONT_FAMILIES.semibold,
     marginBottom: 6,
   },
   input: {
@@ -437,6 +537,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     paddingHorizontal: 12,
     fontSize: 13,
+    fontFamily: FONT_FAMILIES.regular,
     marginBottom: 12,
   },
   saveBtn: {
@@ -448,12 +549,27 @@ const styles = StyleSheet.create({
   saveBtnText: {
     color: '#FFFFFF',
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: FONT_FAMILIES.bold,
   },
   preferenceRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+  },
+  langSwitchContainer: {
+    flexDirection: 'row',
+    borderRadius: 10,
+    padding: 3,
+    gap: 4,
+  },
+  langBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  langBtnText: {
+    fontSize: 12,
+    fontFamily: FONT_FAMILIES.bold,
   },
   logoutButton: {
     height: 48,
@@ -465,6 +581,6 @@ const styles = StyleSheet.create({
   },
   logoutButtonText: {
     fontSize: 13.5,
-    fontWeight: '800',
+    fontFamily: FONT_FAMILIES.extrabold,
   },
 });
