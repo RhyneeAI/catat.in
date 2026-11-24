@@ -20,6 +20,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import {
   fetchCurrentAuthStatus,
+  handleAuthDeepLink,
   linkGoogleAccount,
   requestEmailChange,
   updateRecoveredPassword,
@@ -252,12 +253,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     try {
       const data = await linkGoogleAccount();
       if (data?.url) {
-        await WebBrowser.openAuthSessionAsync(
+        const result = await WebBrowser.openAuthSessionAsync(
           data.url,
           'catatin://auth/callback'
         );
+        if (result.type === 'success' && result.url) {
+          await handleAuthDeepLink(result.url);
+        }
       }
-      await fetchAuthStatusInternal();
+      await fetchAuthStatusInternal({ showGoogleSpinner: false });
     } catch (err: unknown) {
       setEmailNotice({
         text: err instanceof Error ? err.message : 'Failed to connect Google account.',

@@ -17,6 +17,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import {
   AuthTabMode,
+  handleAuthDeepLink,
   requestPasswordResetOtp,
   signInWithEmail,
   signInWithGoogleOAuth,
@@ -93,10 +94,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
     try {
       const data = await signInWithGoogleOAuth();
       if (data?.url) {
-        await WebBrowser.openAuthSessionAsync(
+        const result = await WebBrowser.openAuthSessionAsync(
           data.url,
           'catatin://auth/callback'
         );
+        if (result.type === 'success' && result.url) {
+          const parsed = await handleAuthDeepLink(result.url);
+          if (parsed.handled) {
+            onAuthenticated();
+          }
+        }
       }
     } catch (err: unknown) {
       setErrorMessage(
