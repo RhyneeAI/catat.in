@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -12,14 +12,24 @@ import {
 } from 'react-native';
 import { Feather, FontAwesome5 } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import * as WebBrowser from 'expo-web-browser';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { ScalePressable } from '../components/ScalePressable';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
+import {
+  fetchCurrentAuthStatus,
+  linkGoogleAccount,
+  requestEmailChange,
+  verifyEmailChangeOtp,
+} from '../services/authService';
 import { decodeBase64ToUint8Array } from '../services/notesService';
 import {
+  MAX_USERNAME_LENGTH,
+  clampUsername,
   computeUserNoteStats,
   getInitials,
+  normalizeUsername,
   updateUserProfile,
   uploadProfileAvatar,
 } from '../services/profileService';
@@ -47,7 +57,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 }) => {
   const { theme, mode, toggleTheme } = useTheme();
   const { language, setLanguage, t } = useLanguage();
-  const [fullName, setFullName] = useState(profile.full_name || '');
+  const [fullName, setFullName] = useState(
+    clampUsername(profile.full_name || '')
+  );
   const [avatarUrl, setAvatarUrl] = useState<string | null>(
     profile.avatar_url || null
   );
@@ -58,13 +70,51 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     useState<ImagePicker.ImagePickerAsset | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  const [currentEmail, setCurrentEmail] = useState(profile.email || '');
+  const [pendingNewEmail, setPendingNewEmail] = useState<string | null>(null);
+  const [googleConnected, setGoogleConnected] = useState(false);
+  const [loadingAuthStatus, setLoadingAuthStatus] = useState(true);
+  const [isEditingEmail, setIsEditingEmail] = useState(false);
+  const [newEmailInput, setNewEmailInput] = useState('');
+  const [otpInput, setOtpInput] = useState('');
+  const [emailSaving, setEmailSaving] = useState(false);
+  const [emailNotice, setEmailNotice] = useState<{
+    text: string;
+    isError?: boolean;
+  } | null>(null);
+  const [linkingGoogle, setLinkingGoogle] = useState(false);
+
   const stats = computeUserNoteStats(activeNotes, trashNotes, categories);
-  const initials = getInitials(fullName || profile.email);
+  const initials = getInitials(fullName || currentEmail);
+
+  const syncAuthStatus = useCallback(async () => {
+    setLoadingAuthStatus(true);
+    try {
+      const status = await fetchCurrentAuthStatus();
+      setGoogleConnected(status.googleConnected);
+      setPendingNewEmail(status.pendingNewEmail);
+      if (status.email) {
+        setCurrentEmail(status.email);
+        if (status.email !== profile.email) {
+          onProfileUpdated({ ...profile, email: status.email });
+        }
+      }
+    } catch {
+      // Ignore transient offline errors when checking identity metadata
+    } finally {
+      setLoadingAuthStatus(false);
+    }
+  }, [onProfileUpdated, profile]);
+
+  useEffect(() => {
+    void syncAuthStatus();
+  }, [syncAuthStatus]);
 
   const handleAutoSaveName = async () => {
     setIsEditingName(false);
-    const trimmed = fullName.trim() || 'Pengguna CATAT.IN';
-    if (trimmed === (profile.full_name || '')) {
+    const trimmed = normalizeUsername(fullName) || 'Pengguna CATAT.IN';
+    if (trimmed === normalizeUsername(profile.full_name || '')) {
+      setFullName(trimmed);
       return;
     }
     setSavingName(true);
@@ -74,14 +124,90 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         full_name: trimmed,
       });
       setFullName(trimmed);
-      onProfileUpdated({ ...updated, email: profile.email });
+      onProfileUpdated({ ...updated, email: currentEmail || profile.email });
       setFeedback(t.profile.profileSaved);
     } catch (err: unknown) {
       setFeedback(
-        err instanceof Error ? err.message : 'Gagal memperbarui nama.'
+        err instanceof Error ? err.message : 'Failed to update username.'
       );
     } finally {
       setSavingName(false);
+    }
+  };
+
+  const handleRequestEmailChange = async () => {
+    if (emailSaving) return;
+    const trimmed = newEmailInput.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setEmailNotice({ text: t.profile.invalidEmailError, isError: true });
+      return;
+    }
+    if (currentEmail && trimmed === currentEmail.trim().toLowerCase()) {
+      setEmailNotice({ text: t.profile.sameEmailError, isError: true });
+      return;
+    }
+    setEmailSaving(true);
+    setEmailNotice(null);
+    try {
+      await requestEmailChange(trimmed, currentEmail);
+      setPendingNewEmail(trimmed);
+      setIsEditingEmail(false);
+      setNewEmailInput('');
+      setOtpInput('');
+      setEmailNotice({ text: t.profile.emailChangeSent, isError: false });
+    } catch (err: unknown) {
+      setEmailNotice({
+        text: err instanceof Error ? err.message : 'Failed to request email change.',
+        isError: true,
+      });
+    } finally {
+      setEmailSaving(false);
+    }
+  };
+
+  const handleVerifyEmailOtp = async () => {
+    if (!pendingNewEmail || emailSaving) return;
+    setEmailSaving(true);
+    setEmailNotice(null);
+    try {
+      await verifyEmailChangeOtp(pendingNewEmail, otpInput);
+      const refreshedEmail = pendingNewEmail;
+      setPendingNewEmail(null);
+      setOtpInput('');
+      setCurrentEmail(refreshedEmail);
+      onProfileUpdated({ ...profile, email: refreshedEmail });
+      setEmailNotice({ text: t.profile.emailVerifiedSuccess, isError: false });
+      await syncAuthStatus();
+    } catch (err: unknown) {
+      setEmailNotice({
+        text: err instanceof Error ? err.message : 'Invalid verification code.',
+        isError: true,
+      });
+    } finally {
+      setEmailSaving(false);
+    }
+  };
+
+  const handleConnectGoogle = async () => {
+    if (linkingGoogle) return;
+    setLinkingGoogle(true);
+    setEmailNotice(null);
+    try {
+      const data = await linkGoogleAccount();
+      if (data?.url) {
+        await WebBrowser.openAuthSessionAsync(
+          data.url,
+          'catatin://auth/callback'
+        );
+      }
+      await syncAuthStatus();
+    } catch (err: unknown) {
+      setEmailNotice({
+        text: err instanceof Error ? err.message : 'Failed to connect Google account.',
+        isError: true,
+      });
+    } finally {
+      setLinkingGoogle(false);
     }
   };
 
@@ -226,36 +352,44 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </View>
           </ScalePressable>
 
-          {/* Inline Editable Full Name with Pencil Icon */}
+          {/* Inline Editable Full Name with 30-Char Limit & Pencil Icon */}
           {isEditingName ? (
-            <View style={styles.inlineNameEditRow}>
-              <TextInput
-                value={fullName}
-                onChangeText={setFullName}
-                autoFocus
-                returnKeyType="done"
-                onBlur={handleAutoSaveName}
-                onSubmitEditing={handleAutoSaveName}
-                placeholder={t.profile.fullName}
-                placeholderTextColor={theme.colors.textMuted}
-                style={[
-                  styles.inlineNameInput,
-                  {
-                    backgroundColor: theme.colors.surfaceMuted,
-                    color: theme.colors.textPrimary,
-                    borderColor: theme.colors.primary,
-                  },
-                ]}
-              />
-              <ScalePressable
-                onPress={handleAutoSaveName}
-                style={[
-                  styles.inlineSaveIconBtn,
-                  { backgroundColor: theme.colors.primary },
-                ]}
+            <View style={styles.inlineNameEditWrap}>
+              <View style={styles.inlineNameEditRow}>
+                <TextInput
+                  value={fullName}
+                  onChangeText={(text) => setFullName(clampUsername(text))}
+                  maxLength={MAX_USERNAME_LENGTH}
+                  autoFocus
+                  returnKeyType="done"
+                  onBlur={handleAutoSaveName}
+                  onSubmitEditing={handleAutoSaveName}
+                  placeholder={t.profile.fullName}
+                  placeholderTextColor={theme.colors.textMuted}
+                  style={[
+                    styles.inlineNameInput,
+                    {
+                      backgroundColor: theme.colors.surfaceMuted,
+                      color: theme.colors.textPrimary,
+                      borderColor: theme.colors.primary,
+                    },
+                  ]}
+                />
+                <ScalePressable
+                  onPress={handleAutoSaveName}
+                  style={[
+                    styles.inlineSaveIconBtn,
+                    { backgroundColor: theme.colors.primary },
+                  ]}
+                >
+                  <Feather name="check" size={15} color="#FFFFFF" />
+                </ScalePressable>
+              </View>
+              <Text
+                style={[styles.usernameLimitText, { color: theme.colors.textMuted }]}
               >
-                <Feather name="check" size={15} color="#FFFFFF" />
-              </ScalePressable>
+                {t.profile.usernameLimitHint} ({fullName.length}/{MAX_USERNAME_LENGTH})
+              </Text>
             </View>
           ) : (
             <View style={styles.inlineNameRow}>
@@ -285,7 +419,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           )}
 
           <Text style={[styles.profileEmail, { color: theme.colors.textMuted }]}>
-            {profile.email || 'user@catat.in'}
+            {currentEmail || 'user@catat.in'}
           </Text>
 
           <View
@@ -360,6 +494,361 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               {t.profile.inTrash}
             </Text>
           </View>
+        </Animated.View>
+
+        {/* Email Change & Re-Verification Card */}
+        <Animated.View
+          entering={FadeInDown.delay(90).duration(260)}
+          style={[
+            styles.sectionCard,
+            {
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+            },
+          ]}
+        >
+          <View style={styles.accountSectionHeader}>
+            <Text
+              style={[
+                styles.sectionTitle,
+                { color: theme.colors.textPrimary, marginBottom: 0 },
+              ]}
+            >
+              {t.profile.emailSectionTitle}
+            </Text>
+            {!isEditingEmail ? (
+              <ScalePressable
+                onPress={() => {
+                  setIsEditingEmail(true);
+                  setEmailNotice(null);
+                }}
+                style={[
+                  styles.changeEmailBtn,
+                  { backgroundColor: theme.colors.primaryHighlight },
+                ]}
+              >
+                <Feather
+                  name="mail"
+                  size={12}
+                  color={theme.colors.primaryDeep}
+                  style={{ marginRight: 5 }}
+                />
+                <Text
+                  style={[
+                    styles.changeEmailBtnText,
+                    { color: theme.colors.primaryDeep },
+                  ]}
+                >
+                  {t.profile.changeEmailBtn}
+                </Text>
+              </ScalePressable>
+            ) : null}
+          </View>
+
+          <Text
+            style={[
+              styles.accountSubLabel,
+              { color: theme.colors.textMuted },
+            ]}
+          >
+            {t.profile.currentEmail}
+          </Text>
+          <Text
+            style={[styles.accountEmailValue, { color: theme.colors.textPrimary }]}
+          >
+            {currentEmail || 'user@catat.in'}
+          </Text>
+
+          {isEditingEmail ? (
+            <View style={styles.emailEditBox}>
+              <TextInput
+                value={newEmailInput}
+                onChangeText={setNewEmailInput}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                placeholder={t.profile.newEmailPlaceholder}
+                placeholderTextColor={theme.colors.textMuted}
+                style={[
+                  styles.emailInput,
+                  {
+                    backgroundColor: theme.colors.surfaceMuted,
+                    borderColor: theme.colors.border,
+                    color: theme.colors.textPrimary,
+                  },
+                ]}
+              />
+              <View style={styles.emailActionRow}>
+                <ScalePressable
+                  onPress={() => {
+                    if (!emailSaving) {
+                      setIsEditingEmail(false);
+                      setNewEmailInput('');
+                    }
+                  }}
+                  style={[
+                    styles.emailSecondaryBtn,
+                    { backgroundColor: theme.colors.surfaceMuted },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.emailSecondaryText,
+                      { color: theme.colors.textSecondary },
+                    ]}
+                  >
+                    {t.common.cancel}
+                  </Text>
+                </ScalePressable>
+                <ScalePressable
+                  onPress={handleRequestEmailChange}
+                  style={[
+                    styles.emailPrimaryBtn,
+                    {
+                      backgroundColor: theme.colors.primary,
+                      opacity: emailSaving ? 0.7 : 1,
+                    },
+                  ]}
+                >
+                  {emailSaving ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.emailPrimaryText}>
+                      {t.profile.sendVerificationBtn}
+                    </Text>
+                  )}
+                </ScalePressable>
+              </View>
+            </View>
+          ) : null}
+
+          {pendingNewEmail ? (
+            <View
+              style={[
+                styles.pendingVerifyBox,
+                {
+                  backgroundColor: theme.colors.calloutBackground,
+                  borderColor: theme.colors.border,
+                },
+              ]}
+            >
+              <View style={styles.pendingVerifyHeader}>
+                <Feather
+                  name="shield"
+                  size={14}
+                  color={theme.colors.primaryDeep}
+                  style={{ marginRight: 6 }}
+                />
+                <Text
+                  style={[
+                    styles.pendingVerifyTitle,
+                    { color: theme.colors.primaryDeep },
+                  ]}
+                >
+                  {t.profile.pendingVerificationTitle}: {pendingNewEmail}
+                </Text>
+              </View>
+              <Text
+                style={[
+                  styles.pendingVerifyDesc,
+                  { color: theme.colors.textSecondary },
+                ]}
+              >
+                {t.profile.pendingVerificationDesc}
+              </Text>
+              <View style={styles.otpRow}>
+                <TextInput
+                  value={otpInput}
+                  onChangeText={setOtpInput}
+                  keyboardType="number-pad"
+                  maxLength={8}
+                  placeholder={t.profile.otpPlaceholder}
+                  placeholderTextColor={theme.colors.textMuted}
+                  style={[
+                    styles.otpInput,
+                    {
+                      backgroundColor: theme.colors.surface,
+                      borderColor: theme.colors.border,
+                      color: theme.colors.textPrimary,
+                    },
+                  ]}
+                />
+                <ScalePressable
+                  onPress={handleVerifyEmailOtp}
+                  style={[
+                    styles.verifyOtpBtn,
+                    {
+                      backgroundColor: theme.colors.primary,
+                      opacity: emailSaving || otpInput.trim().length < 6 ? 0.6 : 1,
+                    },
+                  ]}
+                >
+                  <Text style={styles.verifyOtpBtnText}>
+                    {t.profile.verifyOtpBtn}
+                  </Text>
+                </ScalePressable>
+              </View>
+              <ScalePressable
+                onPress={syncAuthStatus}
+                style={styles.refreshStatusLink}
+              >
+                <Feather
+                  name="refresh-cw"
+                  size={12}
+                  color={theme.colors.primaryDeep}
+                  style={{ marginRight: 5 }}
+                />
+                <Text
+                  style={[
+                    styles.refreshStatusText,
+                    { color: theme.colors.primaryDeep },
+                  ]}
+                >
+                  {t.profile.refreshStatusBtn}
+                </Text>
+              </ScalePressable>
+            </View>
+          ) : null}
+
+          {emailNotice ? (
+            <Text
+              style={[
+                styles.emailNoticeText,
+                {
+                  color: emailNotice.isError
+                    ? theme.colors.danger
+                    : theme.colors.primaryDeep,
+                },
+              ]}
+            >
+              {emailNotice.text}
+            </Text>
+          ) : null}
+        </Animated.View>
+
+        {/* Google Connection Status Card */}
+        <Animated.View
+          entering={FadeInDown.delay(100).duration(260)}
+          style={[
+            styles.sectionCard,
+            {
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+            },
+          ]}
+        >
+          <View style={styles.googleRow}>
+            <View
+              style={[
+                styles.googleIconBox,
+                {
+                  backgroundColor: theme.colors.surfaceMuted,
+                  borderColor: theme.colors.border,
+                },
+              ]}
+            >
+              <Text style={styles.googleLetter}>G</Text>
+            </View>
+            <View style={{ flex: 1, marginRight: 10 }}>
+              <Text
+                style={[
+                  styles.sectionTitle,
+                  { color: theme.colors.textPrimary, marginBottom: 2 },
+                ]}
+              >
+                {t.profile.googleSectionTitle}
+              </Text>
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontFamily: FONT_FAMILIES.regular,
+                  color: theme.colors.textMuted,
+                }}
+              >
+                {t.profile.googleSectionDesc}
+              </Text>
+            </View>
+            {loadingAuthStatus ? (
+              <ActivityIndicator size="small" color={theme.colors.primary} />
+            ) : (
+              <View
+                style={[
+                  styles.googleStatusBadge,
+                  {
+                    backgroundColor: googleConnected
+                      ? mode === 'dark'
+                        ? 'rgba(34, 197, 94, 0.18)'
+                        : '#DCFCE7'
+                      : theme.colors.surfaceMuted,
+                    borderColor: googleConnected
+                      ? '#22C55E'
+                      : theme.colors.border,
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.googleStatusDot,
+                    {
+                      backgroundColor: googleConnected
+                        ? '#16A34A'
+                        : theme.colors.textMuted,
+                    },
+                  ]}
+                />
+                <Text
+                  style={[
+                    styles.googleStatusText,
+                    {
+                      color: googleConnected
+                        ? mode === 'dark'
+                          ? '#86EFAC'
+                          : '#15803D'
+                        : theme.colors.textSecondary,
+                    },
+                  ]}
+                >
+                  {googleConnected
+                    ? t.profile.googleConnected
+                    : t.profile.googleNotConnected}
+                </Text>
+              </View>
+            )}
+          </View>
+
+          {!loadingAuthStatus && !googleConnected ? (
+            <ScalePressable
+              onPress={handleConnectGoogle}
+              style={[
+                styles.connectGoogleBtn,
+                {
+                  borderColor: theme.colors.border,
+                  backgroundColor: theme.colors.surfaceMuted,
+                  opacity: linkingGoogle ? 0.65 : 1,
+                },
+              ]}
+            >
+              {linkingGoogle ? (
+                <ActivityIndicator size="small" color={theme.colors.primary} />
+              ) : (
+                <>
+                  <Feather
+                    name="link"
+                    size={13}
+                    color={theme.colors.primaryDeep}
+                    style={{ marginRight: 6 }}
+                  />
+                  <Text
+                    style={[
+                      styles.connectGoogleText,
+                      { color: theme.colors.primaryDeep },
+                    ]}
+                  >
+                    {t.profile.googleConnectBtn}
+                  </Text>
+                </>
+              )}
+            </ScalePressable>
+          ) : null}
         </Animated.View>
 
         {/* Language Preference Card (EN / ID) */}
@@ -858,6 +1347,196 @@ const styles = StyleSheet.create({
   previewSaveText: {
     color: '#FFFFFF',
     fontSize: 12.5,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  inlineNameEditWrap: {
+    width: '88%',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  usernameLimitText: {
+    fontSize: 11,
+    fontFamily: FONT_FAMILIES.medium,
+    marginTop: 4,
+  },
+  accountSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  changeEmailBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 9999,
+  },
+  changeEmailBtnText: {
+    fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  accountSubLabel: {
+    fontSize: 11,
+    fontFamily: FONT_FAMILIES.medium,
+    marginBottom: 2,
+  },
+  accountEmailValue: {
+    fontSize: 13.5,
+    fontFamily: FONT_FAMILIES.semibold,
+  },
+  emailEditBox: {
+    marginTop: 12,
+    gap: 10,
+  },
+  emailInput: {
+    height: 42,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontSize: 13,
+    fontFamily: FONT_FAMILIES.regular,
+  },
+  emailActionRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 8,
+  },
+  emailSecondaryBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emailSecondaryText: {
+    fontSize: 12,
+    fontFamily: FONT_FAMILIES.semibold,
+  },
+  emailPrimaryBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 116,
+  },
+  emailPrimaryText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  pendingVerifyBox: {
+    marginTop: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 12,
+  },
+  pendingVerifyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  pendingVerifyTitle: {
+    flex: 1,
+    fontSize: 12,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  pendingVerifyDesc: {
+    fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.regular,
+    lineHeight: 16,
+    marginBottom: 10,
+  },
+  otpRow: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+  },
+  otpInput: {
+    flex: 1,
+    height: 38,
+    borderRadius: 9,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    fontSize: 13,
+    fontFamily: FONT_FAMILIES.semibold,
+  },
+  verifyOtpBtn: {
+    height: 38,
+    paddingHorizontal: 12,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  verifyOtpBtnText: {
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  refreshStatusLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    marginTop: 10,
+  },
+  refreshStatusText: {
+    fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  emailNoticeText: {
+    marginTop: 10,
+    fontSize: 12,
+    fontFamily: FONT_FAMILIES.semibold,
+    lineHeight: 17,
+  },
+  googleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  googleIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+  },
+  googleLetter: {
+    fontSize: 16,
+    fontFamily: FONT_FAMILIES.extrabold,
+    color: '#EA4335',
+  },
+  googleStatusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 9999,
+    borderWidth: 1,
+  },
+  googleStatusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  googleStatusText: {
+    fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  connectGoogleBtn: {
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  connectGoogleText: {
+    fontSize: 12,
     fontFamily: FONT_FAMILIES.bold,
   },
 });

@@ -141,6 +141,26 @@ export interface Translations {
     avatarPreviewDesc: string;
     avatarRepick: string;
     avatarSave: string;
+    usernameLimitHint: string;
+    emailSectionTitle: string;
+    currentEmail: string;
+    changeEmailBtn: string;
+    newEmailPlaceholder: string;
+    sendVerificationBtn: string;
+    pendingVerificationTitle: string;
+    pendingVerificationDesc: string;
+    otpPlaceholder: string;
+    verifyOtpBtn: string;
+    refreshStatusBtn: string;
+    emailChangeSent: string;
+    emailVerifiedSuccess: string;
+    sameEmailError: string;
+    invalidEmailError: string;
+    googleSectionTitle: string;
+    googleSectionDesc: string;
+    googleConnected: string;
+    googleNotConnected: string;
+    googleConnectBtn: string;
   };
 }
 
@@ -287,6 +307,28 @@ export const translations: Record<AppLanguage, Translations> = {
         'Pastikan hasil potongan foto sudah sesuai sebelum disimpan.',
       avatarRepick: 'Pilih Ulang',
       avatarSave: 'Simpan Foto',
+      usernameLimitHint: 'Maks. 30 karakter',
+      emailSectionTitle: 'Email & Verifikasi Akun',
+      currentEmail: 'Email Saat Ini',
+      changeEmailBtn: 'Ubah Email',
+      newEmailPlaceholder: 'Masukkan alamat email baru',
+      sendVerificationBtn: 'Kirim Verifikasi',
+      pendingVerificationTitle: 'Menunggu Verifikasi Email Baru',
+      pendingVerificationDesc:
+        'Konfirmasi tautan yang dikirim ke email baru Anda, atau masukkan kode OTP jika tersedia:',
+      otpPlaceholder: 'Kode OTP 6 digit',
+      verifyOtpBtn: 'Verifikasi OTP',
+      refreshStatusBtn: 'Cek Status',
+      emailChangeSent:
+        'Permintaan ubah email terkirim. Silakan verifikasi email baru Anda agar perubahan aktif.',
+      emailVerifiedSuccess: 'Email baru berhasil diverifikasi dan aktif!',
+      sameEmailError: 'Email baru harus berbeda dari email saat ini.',
+      invalidEmailError: 'Format alamat email tidak valid.',
+      googleSectionTitle: 'Akun Google',
+      googleSectionDesc: 'Status koneksi login Google ke akun CATAT.IN',
+      googleConnected: 'Connected',
+      googleNotConnected: 'Not Connected',
+      googleConnectBtn: 'Hubungkan Google',
     },
   },
   en: {
@@ -431,6 +473,28 @@ export const translations: Record<AppLanguage, Translations> = {
         'Make sure the cropped photo looks right before saving.',
       avatarRepick: 'Choose Again',
       avatarSave: 'Save Photo',
+      usernameLimitHint: 'Max 30 characters',
+      emailSectionTitle: 'Email & Verification',
+      currentEmail: 'Current Email',
+      changeEmailBtn: 'Change Email',
+      newEmailPlaceholder: 'Enter new email address',
+      sendVerificationBtn: 'Send Verification',
+      pendingVerificationTitle: 'Pending New Email Verification',
+      pendingVerificationDesc:
+        'Confirm the verification link sent to your new email, or enter the OTP code below:',
+      otpPlaceholder: '6-digit OTP code',
+      verifyOtpBtn: 'Verify OTP',
+      refreshStatusBtn: 'Check Status',
+      emailChangeSent:
+        'Email change verification sent. Please re-verify your new email to activate it.',
+      emailVerifiedSuccess: 'New email verified and updated successfully!',
+      sameEmailError: 'New email must be different from your current email.',
+      invalidEmailError: 'Invalid email address format.',
+      googleSectionTitle: 'Google Account',
+      googleSectionDesc: 'Google sign-in connection status for your account',
+      googleConnected: 'Connected',
+      googleNotConnected: 'Not Connected',
+      googleConnectBtn: 'Connect Google',
     },
   },
 };

@@ -2,6 +2,45 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { STORAGE_BUCKET, supabase } from './supabaseClient';
 import { Category, Note, UserProfile } from '../types/models';
 
+export const MAX_USERNAME_LENGTH = 30;
+
+export function clampUsername(
+  value: string,
+  maxLength: number = MAX_USERNAME_LENGTH
+): string {
+  return value.slice(0, maxLength);
+}
+
+export function normalizeUsername(
+  value: string,
+  maxLength: number = MAX_USERNAME_LENGTH
+): string {
+  return value.trim().slice(0, maxLength);
+}
+
+export function isGoogleConnected(
+  user?: {
+    identities?: Array<{ provider?: string }> | null;
+    app_metadata?: { provider?: string; providers?: string[] } | null;
+  } | null
+): boolean {
+  if (!user) {
+    return false;
+  }
+  const hasGoogleIdentity = Boolean(
+    user.identities?.some(
+      (identity) => identity.provider?.toLowerCase() === 'google'
+    )
+  );
+  const hasGoogleInProviders = Boolean(
+    user.app_metadata?.providers?.some((p) => p.toLowerCase() === 'google')
+  );
+  const isGooglePrimary =
+    user.app_metadata?.provider?.toLowerCase() === 'google';
+
+  return hasGoogleIdentity || hasGoogleInProviders || isGooglePrimary;
+}
+
 export interface UserNoteStats {
   activeCount: number;
   pinnedCount: number;

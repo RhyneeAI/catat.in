@@ -1,7 +1,16 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import {
+  fetchCurrentAuthStatus,
+  requestEmailChange,
+  verifyEmailChangeOtp,
+} from '../src/services/authService';
+import {
+  MAX_USERNAME_LENGTH,
+  clampUsername,
   computeUserNoteStats,
   getInitials,
+  isGoogleConnected,
+  normalizeUsername,
   updateUserProfile,
 } from '../src/services/profileService';
 import { Category, Note } from '../src/types/models';
@@ -103,5 +112,81 @@ describe('Task 7: Profile Screen, User Statistics & Logout Integration', () => {
     );
     expect(updated.id).toBe('u1');
     expect(updated.full_name).toBe('Luhung Cloud');
+  });
+
+  test('enforces max 30 characters for profile username', () => {
+    expect(MAX_USERNAME_LENGTH).toBe(30);
+    const overLimit = 'A'.repeat(42);
+    expect(clampUsername(overLimit)).toHaveLength(30);
+    expect(normalizeUsername(`  ${overLimit}  `)).toHaveLength(30);
+    expect(normalizeUsername('  Luhung Pratama  ')).toBe('Luhung Pratama');
+  });
+
+  test('detects Google Connected vs Not Connected identity status', () => {
+    expect(
+      isGoogleConnected({
+        identities: [{ provider: 'email' }, { provider: 'google' }],
+        app_metadata: { provider: 'email', providers: ['email', 'google'] },
+      })
+    ).toBe(true);
+
+    expect(
+      isGoogleConnected({
+        identities: [{ provider: 'email' }],
+        app_metadata: { provider: 'email', providers: ['email'] },
+      })
+    ).toBe(false);
+
+    expect(isGoogleConnected(null)).toBe(false);
+  });
+
+  test('requests email change with verification and verifies email_change OTP', async () => {
+    const updateUser = jest.fn(async () => ({
+      data: { user: { id: 'u1', new_email: 'baru@catat.in' } },
+      error: null,
+    }));
+    const verifyOtp = jest.fn(async () => ({
+      data: { user: { id: 'u1', email: 'baru@catat.in' }, session: null },
+      error: null,
+    }));
+    const getUser = jest.fn(async () => ({
+      data: {
+        user: {
+          id: 'u1',
+          email: 'lama@catat.in',
+          new_email: 'baru@catat.in',
+          email_confirmed_at: '2026-11-24T00:00:00Z',
+          identities: [{ provider: 'google' }],
+          app_metadata: { providers: ['email', 'google'] },
+        },
+      },
+      error: null,
+    }));
+
+    const mockClient = {
+      auth: { updateUser, verifyOtp, getUser },
+    } as unknown as SupabaseClient;
+
+    await expect(
+      requestEmailChange('lama@catat.in', 'lama@catat.in', mockClient)
+    ).rejects.toThrow('berbeda');
+
+    await requestEmailChange('BARU@catat.in', 'lama@catat.in', mockClient);
+    expect(updateUser).toHaveBeenCalledWith({ email: 'baru@catat.in' });
+
+    const status = await fetchCurrentAuthStatus(mockClient);
+    expect(status).toEqual({
+      email: 'lama@catat.in',
+      pendingNewEmail: 'baru@catat.in',
+      emailVerified: true,
+      googleConnected: true,
+    });
+
+    await verifyEmailChangeOtp('baru@catat.in', '123456', mockClient);
+    expect(verifyOtp).toHaveBeenCalledWith({
+      email: 'baru@catat.in',
+      token: '123456',
+      type: 'email_change',
+    });
   });
 });

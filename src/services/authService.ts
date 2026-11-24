@@ -1,4 +1,5 @@
 import { SupabaseClient } from '@supabase/supabase-js';
+import { isGoogleConnected } from './profileService';
 import { supabase } from './supabaseClient';
 import { UserProfile } from '../types/models';
 
@@ -136,6 +137,90 @@ export async function signInWithGoogleOAuth(
   client: SupabaseClient = supabase
 ) {
   const { data, error } = await client.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo,
+      skipBrowserRedirect: true,
+    },
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+  return data;
+}
+
+export interface AccountAuthStatus {
+  email: string | null;
+  pendingNewEmail: string | null;
+  emailVerified: boolean;
+  googleConnected: boolean;
+}
+
+export async function fetchCurrentAuthStatus(
+  client: SupabaseClient = supabase
+): Promise<AccountAuthStatus> {
+  const { data, error } = await client.auth.getUser();
+  if (error) {
+    throw new Error(error.message);
+  }
+  const user = data.user;
+  return {
+    email: user?.email ?? null,
+    pendingNewEmail: user?.new_email ?? null,
+    emailVerified: Boolean(user?.email_confirmed_at || user?.confirmed_at),
+    googleConnected: isGoogleConnected(user),
+  };
+}
+
+export async function requestEmailChange(
+  newEmail: string,
+  currentEmail?: string | null,
+  client: SupabaseClient = supabase
+) {
+  const trimmed = newEmail.trim().toLowerCase();
+  if (!validateEmail(trimmed)) {
+    throw new Error('Format alamat email tidak valid.');
+  }
+  if (currentEmail && trimmed === currentEmail.trim().toLowerCase()) {
+    throw new Error('Email baru harus berbeda dari email saat ini.');
+  }
+  const { data, error } = await client.auth.updateUser({
+    email: trimmed,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+  return data;
+}
+
+export async function verifyEmailChangeOtp(
+  newEmail: string,
+  otpToken: string,
+  client: SupabaseClient = supabase
+) {
+  const trimmed = newEmail.trim().toLowerCase();
+  if (!validateEmail(trimmed)) {
+    throw new Error('Format alamat email tidak valid.');
+  }
+  if (!otpToken || otpToken.trim().length < 6) {
+    throw new Error('Kode OTP minimal 6 digit.');
+  }
+  const { data, error } = await client.auth.verifyOtp({
+    email: trimmed,
+    token: otpToken.trim(),
+    type: 'email_change',
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+  return data;
+}
+
+export async function linkGoogleAccount(
+  redirectTo = 'catatin://auth/callback',
+  client: SupabaseClient = supabase
+) {
+  const { data, error } = await client.auth.linkIdentity({
     provider: 'google',
     options: {
       redirectTo,
