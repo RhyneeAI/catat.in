@@ -114,14 +114,13 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
   // Keep selected IDs aligned with currently available active notes
   useEffect(() => {
     const activeIdSet = new Set(notes.map((n) => n.id));
-    setSelectedIds((prev) => {
-      const next = prev.filter((id) => activeIdSet.has(id));
-      if (selectionMode && next.length === 0) {
-        setSelectionMode(false);
-      }
-      return next;
-    });
-  }, [notes, selectionMode]);
+    setSelectedIds((prev) => prev.filter((id) => activeIdSet.has(id)));
+  }, [notes]);
+
+  const enterSelectionWithNoteId = useCallback((noteId: string) => {
+    setSelectionMode(true);
+    setSelectedIds((prev) => (prev.includes(noteId) ? prev : [...prev, noteId]));
+  }, []);
 
   const toggleSelectNoteId = useCallback((noteId: string) => {
     setSelectedIds((prev) => {
@@ -216,15 +215,21 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
             styles.noteCard,
             {
               backgroundColor: cardBg,
-              borderColor: isSelected
-                ? theme.colors.danger
-                : theme.colors.border,
-              borderWidth: isSelected ? 2 : 1,
+              borderColor: theme.colors.border,
               overflow: 'hidden',
             },
           ]}
         >
           <NoteBackgroundPattern colorTint={note.color_tint} compact />
+          {isSelected ? (
+            <View
+              pointerEvents="none"
+              style={[
+                styles.selectedOverlay,
+                { borderColor: theme.colors.danger },
+              ]}
+            />
+          ) : null}
           {/* Card Header: Title + Pin or Batch Selection Indicator */}
           <View style={styles.cardHeaderRow}>
             <Text
@@ -398,9 +403,12 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
       mode,
       onSelectNote,
       onTogglePinNote,
+      selectedIds,
+      selectionMode,
       t.common.untitledNote,
       t.home.tapToWrite,
       theme.colors,
+      toggleSelectNoteId,
     ]
   );
 
@@ -433,6 +441,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                 />
               </ScalePressable>
               <Text
+                numberOfLines={1}
                 style={[
                   styles.batchCountText,
                   { color: theme.colors.textPrimary },
@@ -793,9 +802,10 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                     setIsHoldingCard(false);
                     if (fromIndex !== toIndex) {
                       onReorderSectionNotes('pinned', data);
-                    } else {
-                      setSelectionMode(true);
+                    } else if (selectionMode) {
                       toggleSelectNoteId(key);
+                    } else {
+                      enterSelectionWithNoteId(key);
                     }
                   }}
                 />
@@ -891,9 +901,10 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                           ...data,
                           ...others.slice(data.length),
                         ]);
-                      } else {
-                        setSelectionMode(true);
+                      } else if (selectionMode) {
                         toggleSelectNoteId(key);
+                      } else {
+                        enterSelectionWithNoteId(key);
                       }
                     }}
                   />
@@ -1072,16 +1083,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
     borderBottomWidth: 1,
   },
   topBarTitle: {
+    flexShrink: 1,
     fontSize: 17,
     fontFamily: FONT_FAMILIES.extrabold,
   },
   topBarActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    flexShrink: 0,
+    gap: 8,
   },
   avatarCircle: {
     width: 34,
@@ -1196,7 +1210,10 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   pinButton: {
-    padding: 3,
+    width: 22,
+    height: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   categoryBadgeRow: {
     flexDirection: 'row',
@@ -1356,9 +1373,11 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   batchLeftGroup: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   batchCancelBtn: {
     width: 32,
@@ -1366,9 +1385,11 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   batchCountText: {
-    fontSize: 14,
+    flexShrink: 1,
+    fontSize: 13.5,
     fontFamily: FONT_FAMILIES.bold,
   },
   selectAllBtn: {
@@ -1393,11 +1414,22 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILIES.bold,
   },
   selectCheckBadge: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  selectedOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: 17,
+    borderWidth: 2,
+    backgroundColor: 'rgba(239, 68, 68, 0.06)',
+    zIndex: 5,
   },
 });
