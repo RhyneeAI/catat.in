@@ -1,16 +1,16 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Image,
   Modal,
-  PanResponder,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import Animated, { useAnimatedRef } from 'react-native-reanimated';
+import Sortable, { SortableGridRenderItem } from 'react-native-sortables';
 import { useTheme } from '../context/ThemeContext';
 import {
   addBlockToNote,
@@ -61,141 +61,6 @@ const BLOCK_TYPE_LABELS: Record<NoteBlock['type'], string> = {
   bullets: 'Bullet List',
 };
 
-interface ReorderableBlockWrapperProps {
-  block: NoteBlock;
-  index: number;
-  total: number;
-  reorderMode: boolean;
-  onMoveUp: () => void;
-  onMoveDown: () => void;
-  onRemove: () => void;
-  onEnterReorderMode: () => void;
-  children: React.ReactNode;
-}
-
-const ReorderableBlockWrapper: React.FC<ReorderableBlockWrapperProps> = ({
-  block,
-  index,
-  total,
-  reorderMode,
-  onMoveUp,
-  onMoveDown,
-  onRemove,
-  onEnterReorderMode,
-  children,
-}) => {
-  const { theme } = useTheme();
-  const [dragOffsetY, setDragOffsetY] = useState(0);
-  const latestCallbacks = useRef({ onMoveUp, onMoveDown, index, total });
-  latestCallbacks.current = { onMoveUp, onMoveDown, index, total };
-
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: (_, gesture) => Math.abs(gesture.dy) > 6,
-      onPanResponderMove: (_, gesture) => {
-        setDragOffsetY(gesture.dy);
-      },
-      onPanResponderRelease: (_, gesture) => {
-        if (gesture.dy < -42 && latestCallbacks.current.index > 0) {
-          latestCallbacks.current.onMoveUp();
-        } else if (
-          gesture.dy > 42 &&
-          latestCallbacks.current.index < latestCallbacks.current.total - 1
-        ) {
-          latestCallbacks.current.onMoveDown();
-        }
-        setDragOffsetY(0);
-      },
-      onPanResponderTerminate: () => setDragOffsetY(0),
-    })
-  ).current;
-
-  return (
-    <View
-      style={[
-        reorderMode && {
-          borderWidth: 1.5,
-          borderStyle: 'dashed',
-          borderColor: theme.colors.primary,
-          borderRadius: 16,
-          padding: 8,
-          marginBottom: 12,
-          transform: [{ translateY: dragOffsetY }],
-          zIndex: dragOffsetY !== 0 ? 10 : 1,
-        },
-      ]}
-    >
-      {reorderMode ? (
-        <View
-          style={[
-            styles.blockReorderHeader,
-            { backgroundColor: theme.colors.surfaceMuted },
-          ]}
-        >
-          <View {...panResponder.panHandlers} style={styles.dragHandleArea}>
-            <Text style={[styles.dragHandleIcon, { color: theme.colors.primaryDeep }]}>
-              ⠿ {BLOCK_TYPE_LABELS[block.type]} (Geser / ↑↓)
-            </Text>
-          </View>
-          <View style={styles.reorderActions}>
-            <Pressable
-              onPress={onMoveUp}
-              disabled={index === 0}
-              style={[
-                styles.reorderBtn,
-                {
-                  backgroundColor: theme.colors.surface,
-                  opacity: index === 0 ? 0.35 : 1,
-                },
-              ]}
-            >
-              <Text style={{ color: theme.colors.primaryDeep, fontWeight: '800' }}>
-                ↑
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={onMoveDown}
-              disabled={index === total - 1}
-              style={[
-                styles.reorderBtn,
-                {
-                  backgroundColor: theme.colors.surface,
-                  opacity: index === total - 1 ? 0.35 : 1,
-                },
-              ]}
-            >
-              <Text style={{ color: theme.colors.primaryDeep, fontWeight: '800' }}>
-                ↓
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={onRemove}
-              style={[
-                styles.reorderBtn,
-                { backgroundColor: theme.colors.dangerSurface },
-              ]}
-            >
-              <Text style={{ color: theme.colors.danger, fontWeight: '800' }}>
-                ✕
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-      ) : (
-        <Pressable onLongPress={onEnterReorderMode} delayLongPress={350}>
-          <View style={styles.subtleDragHintRow}>
-            <Text style={{ fontSize: 10, color: theme.colors.textMuted }}>
-              ⠿ {BLOCK_TYPE_LABELS[block.type]}
-            </Text>
-          </View>
-        </Pressable>
-      )}
-      {children}
-    </View>
-  );
-};
-
 export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
   note,
   categories,
@@ -205,6 +70,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
   onMoveToTrash,
 }) => {
   const { theme, mode } = useTheme();
+  const scrollableRef = useAnimatedRef<Animated.ScrollView>();
   const [title, setTitle] = useState(note.title);
   const [blocks, setBlocks] = useState<NoteBlock[]>(note.content);
   const [labels, setLabels] = useState<string[]>(
@@ -622,7 +488,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
       </View>
 
       <Text style={[styles.badgeHintText, { color: theme.colors.textMuted }]}>
-        Ketuk badge label untuk ganti warna • Tekan tahan blok atau tap &quot;Atur Blok&quot; untuk pindah posisi
+        Ketuk badge untuk ganti warna • Hold bar ⠿ di tiap blok untuk geser bebas ke urutan mana pun
       </Text>
 
       {uploadError ? (
@@ -641,8 +507,9 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
         </View>
       ) : null}
 
-      {/* Main Scrollable Canvas */}
-      <ScrollView
+      {/* Main Scrollable Canvas with Sortable Free-Move Drag & Drop */}
+      <Animated.ScrollView
+        ref={scrollableRef}
         contentContainerStyle={styles.canvasScroll}
         keyboardShouldPersistTaps="handled"
       >
@@ -656,378 +523,468 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
           style={[styles.noteTitleInput, { color: theme.colors.textPrimary }]}
         />
 
-        {/* Render Rich JSON Blocks with Free-Move Section Wrapper */}
-        {blocks.map((block, index) => {
-          let innerContent: React.ReactNode;
+        {/* Render Rich JSON Blocks inside Sortable.Grid for Hold & Drag */}
+        <Sortable.Grid
+          columns={1}
+          data={blocks}
+          keyExtractor={(item) => item.id}
+          customHandle
+          dragActivationDelay={150}
+          activeItemScale={1.02}
+          activeItemShadowOpacity={0.18}
+          rowGap={10}
+          scrollableRef={scrollableRef}
+          autoAdjustOffsetDuringDrag
+          onDragEnd={({ data }) => pushBlocksWithHistory(data)}
+          renderItem={useCallback<SortableGridRenderItem<NoteBlock>>(
+            ({ item: block, index }) => {
+              let innerContent: React.ReactNode;
 
-          if (block.type === 'lead') {
-            innerContent = (
-              <View
-                style={[
-                  styles.leadCard,
-                  {
-                    backgroundColor: theme.colors.surface,
-                    borderColor: theme.colors.border,
-                  },
-                ]}
-              >
-                <View style={styles.leadHeaderRow}>
-                  <Text style={{ fontSize: 13, marginRight: 6 }}>🏳</Text>
-                  <TextInput
-                    value={block.title}
-                    onChangeText={(txt) =>
-                      pushBlocksWithHistory(
-                        updateBlockInNote(blocks, block.id, (b) =>
-                          b.type === 'lead' ? { ...b, title: txt } : b
-                        )
-                      )
-                    }
-                    style={[
-                      styles.leadTitleInput,
-                      { color: theme.colors.primaryDeep },
-                    ]}
-                  />
-                </View>
-                <TextInput
-                  value={block.content}
-                  onChangeText={(txt) =>
-                    pushBlocksWithHistory(
-                      updateBlockInNote(blocks, block.id, (b) =>
-                        b.type === 'lead' ? { ...b, content: txt } : b
-                      )
-                    )
-                  }
-                  multiline
-                  style={[
-                    styles.leadBodyInput,
-                    { color: theme.colors.textSecondary },
-                  ]}
-                />
-              </View>
-            );
-          } else if (block.type === 'callout') {
-            innerContent = (
-              <View
-                style={[
-                  styles.calloutCard,
-                  { backgroundColor: theme.colors.calloutBackground },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.calloutIconBox,
-                    { backgroundColor: theme.colors.surface },
-                  ]}
-                >
-                  <Text style={{ fontSize: 14 }}>💡</Text>
-                </View>
-                <View style={styles.calloutContentCol}>
-                  <TextInput
-                    value={block.title}
-                    onChangeText={(txt) =>
-                      pushBlocksWithHistory(
-                        updateBlockInNote(blocks, block.id, (b) =>
-                          b.type === 'callout' ? { ...b, title: txt } : b
-                        )
-                      )
-                    }
-                    style={[
-                      styles.calloutTitleInput,
-                      { color: theme.colors.textPrimary },
-                    ]}
-                  />
-                  <TextInput
-                    value={block.content}
-                    onChangeText={(txt) =>
-                      pushBlocksWithHistory(
-                        updateBlockInNote(blocks, block.id, (b) =>
-                          b.type === 'callout' ? { ...b, content: txt } : b
-                        )
-                      )
-                    }
-                    multiline
-                    style={[
-                      styles.calloutBodyInput,
-                      { color: theme.colors.textSecondary },
-                    ]}
-                  />
-                </View>
-              </View>
-            );
-          } else if (block.type === 'checklist') {
-            const progress = getChecklistProgress(block as ChecklistBlock);
-            innerContent = (
-              <View style={styles.checklistSection}>
-                <View style={styles.checklistHeaderRow}>
-                  <TextInput
-                    value={block.title || 'Milestone Progress'}
-                    onChangeText={(txt) =>
-                      pushBlocksWithHistory(
-                        updateBlockInNote(blocks, block.id, (b) =>
-                          b.type === 'checklist' ? { ...b, title: txt } : b
-                        )
-                      )
-                    }
-                    style={[
-                      styles.checklistSectionTitle,
-                      { color: theme.colors.textPrimary },
-                    ]}
-                  />
-                  <Text
-                    style={[
-                      styles.checklistProgressText,
-                      { color: theme.colors.primaryDeep },
-                    ]}
-                  >
-                    {progress.label}
-                  </Text>
-                </View>
-
-                {block.items.map((item) => (
+              if (block.type === 'lead') {
+                innerContent = (
                   <View
-                    key={item.id}
                     style={[
-                      styles.checklistItemCard,
+                      styles.leadCard,
                       {
                         backgroundColor: theme.colors.surface,
                         borderColor: theme.colors.border,
                       },
                     ]}
                   >
-                    <Pressable
-                      onPress={() =>
-                        handleToggleChecklistItem(block.id, item.id)
-                      }
-                      style={[
-                        styles.checklistBox,
-                        {
-                          backgroundColor: item.checked
-                            ? theme.colors.primary
-                            : theme.colors.surfaceMuted,
-                        },
-                      ]}
-                    >
-                      {item.checked ? (
-                        <Text style={styles.checklistTick}>✓</Text>
-                      ) : null}
-                    </Pressable>
+                    <View style={styles.leadHeaderRow}>
+                      <Text style={{ fontSize: 13, marginRight: 6 }}>🏳</Text>
+                      <TextInput
+                        value={block.title}
+                        onChangeText={(txt) =>
+                          pushBlocksWithHistory(
+                            updateBlockInNote(blocks, block.id, (b) =>
+                              b.type === 'lead' ? { ...b, title: txt } : b
+                            )
+                          )
+                        }
+                        style={[
+                          styles.leadTitleInput,
+                          { color: theme.colors.primaryDeep },
+                        ]}
+                      />
+                    </View>
                     <TextInput
-                      value={item.text}
+                      value={block.content}
                       onChangeText={(txt) =>
                         pushBlocksWithHistory(
-                          updateBlockInNote(blocks, block.id, (b) => {
-                            if (b.type !== 'checklist') return b;
-                            return {
-                              ...b,
-                              items: b.items.map((it) =>
-                                it.id === item.id ? { ...it, text: txt } : it
-                              ),
-                            };
-                          })
+                          updateBlockInNote(blocks, block.id, (b) =>
+                            b.type === 'lead' ? { ...b, content: txt } : b
+                          )
                         )
                       }
+                      multiline
                       style={[
-                        styles.checklistItemInput,
-                        {
-                          color: item.checked
-                            ? theme.colors.textMuted
-                            : theme.colors.textPrimary,
-                          textDecorationLine: item.checked
-                            ? 'line-through'
-                            : 'none',
-                        },
+                        styles.leadBodyInput,
+                        { color: theme.colors.textSecondary },
                       ]}
                     />
                   </View>
-                ))}
-
-                <Pressable
-                  onPress={() => handleAddChecklistItem(block.id)}
-                  style={styles.addChecklistItemBtn}
-                >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: '700',
-                      color: theme.colors.primaryDeep,
-                    }}
-                  >
-                    + Tambah item checklist
-                  </Text>
-                </Pressable>
-              </View>
-            );
-          } else if (block.type === 'image') {
-            const hasLoadError = Boolean(failedImages[block.id]);
-            innerContent = (
-              <View style={styles.imageSection}>
-                <View style={styles.imageHeaderRow}>
-                  <Text
+                );
+              } else if (block.type === 'callout') {
+                innerContent = (
+                  <View
                     style={[
-                      styles.imageLabelText,
-                      { color: theme.colors.textMuted },
+                      styles.calloutCard,
+                      { backgroundColor: theme.colors.calloutBackground },
                     ]}
                   >
-                    {block.label || 'Lampiran Gambar'}
-                  </Text>
-                  <View style={{ flexDirection: 'row', gap: 12 }}>
-                    <Pressable onPress={() => setPreviewImageUrl(block.url)}>
+                    <View
+                      style={[
+                        styles.calloutIconBox,
+                        { backgroundColor: theme.colors.surface },
+                      ]}
+                    >
+                      <Text style={{ fontSize: 14 }}>💡</Text>
+                    </View>
+                    <View style={styles.calloutContentCol}>
+                      <TextInput
+                        value={block.title}
+                        onChangeText={(txt) =>
+                          pushBlocksWithHistory(
+                            updateBlockInNote(blocks, block.id, (b) =>
+                              b.type === 'callout' ? { ...b, title: txt } : b
+                            )
+                          )
+                        }
+                        style={[
+                          styles.calloutTitleInput,
+                          { color: theme.colors.textPrimary },
+                        ]}
+                      />
+                      <TextInput
+                        value={block.content}
+                        onChangeText={(txt) =>
+                          pushBlocksWithHistory(
+                            updateBlockInNote(blocks, block.id, (b) =>
+                              b.type === 'callout' ? { ...b, content: txt } : b
+                            )
+                          )
+                        }
+                        multiline
+                        style={[
+                          styles.calloutBodyInput,
+                          { color: theme.colors.textSecondary },
+                        ]}
+                      />
+                    </View>
+                  </View>
+                );
+              } else if (block.type === 'checklist') {
+                const progress = getChecklistProgress(block as ChecklistBlock);
+                innerContent = (
+                  <View style={styles.checklistSection}>
+                    <View style={styles.checklistHeaderRow}>
+                      <TextInput
+                        value={block.title || 'Milestone Progress'}
+                        onChangeText={(txt) =>
+                          pushBlocksWithHistory(
+                            updateBlockInNote(blocks, block.id, (b) =>
+                              b.type === 'checklist' ? { ...b, title: txt } : b
+                            )
+                          )
+                        }
+                        style={[
+                          styles.checklistSectionTitle,
+                          { color: theme.colors.textPrimary },
+                        ]}
+                      />
+                      <Text
+                        style={[
+                          styles.checklistProgressText,
+                          { color: theme.colors.primaryDeep },
+                        ]}
+                      >
+                        {progress.label}
+                      </Text>
+                    </View>
+
+                    {block.items.map((item) => (
+                      <View
+                        key={item.id}
+                        style={[
+                          styles.checklistItemCard,
+                          {
+                            backgroundColor: theme.colors.surface,
+                            borderColor: theme.colors.border,
+                          },
+                        ]}
+                      >
+                        <Pressable
+                          onPress={() =>
+                            handleToggleChecklistItem(block.id, item.id)
+                          }
+                          style={[
+                            styles.checklistBox,
+                            {
+                              backgroundColor: item.checked
+                                ? theme.colors.primary
+                                : theme.colors.surfaceMuted,
+                            },
+                          ]}
+                        >
+                          {item.checked ? (
+                            <Text style={styles.checklistTick}>✓</Text>
+                          ) : null}
+                        </Pressable>
+                        <TextInput
+                          value={item.text}
+                          onChangeText={(txt) =>
+                            pushBlocksWithHistory(
+                              updateBlockInNote(blocks, block.id, (b) => {
+                                if (b.type !== 'checklist') return b;
+                                return {
+                                  ...b,
+                                  items: b.items.map((it) =>
+                                    it.id === item.id ? { ...it, text: txt } : it
+                                  ),
+                                };
+                              })
+                            )
+                          }
+                          style={[
+                            styles.checklistItemInput,
+                            {
+                              color: item.checked
+                                ? theme.colors.textMuted
+                                : theme.colors.textPrimary,
+                              textDecorationLine: item.checked
+                                ? 'line-through'
+                                : 'none',
+                            },
+                          ]}
+                        />
+                      </View>
+                    ))}
+
+                    <Pressable
+                      onPress={() => handleAddChecklistItem(block.id)}
+                      style={styles.addChecklistItemBtn}
+                    >
                       <Text
                         style={{
-                          fontSize: 11,
+                          fontSize: 12,
                           fontWeight: '700',
                           color: theme.colors.primaryDeep,
                         }}
                       >
-                        ↗ Buka Penuh
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() =>
-                        pushBlocksWithHistory(
-                          removeBlockFromNote(blocks, block.id)
-                        )
-                      }
-                    >
-                      <Text
-                        style={{
-                          fontSize: 11,
-                          fontWeight: '700',
-                          color: theme.colors.danger,
-                        }}
-                      >
-                        Hapus
+                        + Tambah item checklist
                       </Text>
                     </Pressable>
                   </View>
-                </View>
+                );
+              } else if (block.type === 'image') {
+                const hasLoadError = Boolean(failedImages[block.id]);
+                innerContent = (
+                  <View style={styles.imageSection}>
+                    <View style={styles.imageHeaderRow}>
+                      <Text
+                        style={[
+                          styles.imageLabelText,
+                          { color: theme.colors.textMuted },
+                        ]}
+                      >
+                        {block.label || 'Lampiran Gambar'}
+                      </Text>
+                      <Pressable onPress={() => setPreviewImageUrl(block.url)}>
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '700',
+                            color: theme.colors.primaryDeep,
+                          }}
+                        >
+                          ↗ Buka Penuh
+                        </Text>
+                      </Pressable>
+                    </View>
 
-                <Pressable
-                  onPress={() => setPreviewImageUrl(block.url)}
+                    <Pressable
+                      onPress={() => setPreviewImageUrl(block.url)}
+                      style={[
+                        styles.imageCard,
+                        { backgroundColor: theme.colors.surfaceMuted },
+                      ]}
+                    >
+                      {hasLoadError ? (
+                        <View style={styles.imageFallbackBox}>
+                          <Text
+                            style={{
+                              color: theme.colors.danger,
+                              fontSize: 12,
+                              fontWeight: '700',
+                              marginBottom: 4,
+                            }}
+                          >
+                            Gambar gagal dimuat
+                          </Text>
+                          <Text
+                            style={{
+                              color: theme.colors.textMuted,
+                              fontSize: 11,
+                              textAlign: 'center',
+                            }}
+                          >
+                            {block.filename}
+                          </Text>
+                        </View>
+                      ) : (
+                        <Image
+                          source={{ uri: block.url }}
+                          style={styles.attachmentImage}
+                          resizeMode="cover"
+                          onError={() =>
+                            setFailedImages((prev) => ({
+                              ...prev,
+                              [block.id]: true,
+                            }))
+                          }
+                        />
+                      )}
+                      <View style={styles.imageFilenameOverlay}>
+                        <Text style={styles.imageFilenameText}>
+                          🖼 {block.filename}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  </View>
+                );
+              } else if (block.type === 'heading') {
+                innerContent = (
+                  <TextInput
+                    value={block.content}
+                    onChangeText={(txt) =>
+                      pushBlocksWithHistory(
+                        updateBlockInNote(blocks, block.id, (b) =>
+                          b.type === 'heading' ? { ...b, content: txt } : b
+                        )
+                      )
+                    }
+                    placeholder="Sub-judul..."
+                    placeholderTextColor={theme.colors.textMuted}
+                    style={[
+                      styles.headingBlockInput,
+                      { color: theme.colors.textPrimary },
+                    ]}
+                  />
+                );
+              } else {
+                const pBlock = block as ParagraphBlock;
+                innerContent = (
+                  <TextInput
+                    value={pBlock.content}
+                    onChangeText={(txt) =>
+                      pushBlocksWithHistory(
+                        updateBlockInNote(blocks, block.id, (b) =>
+                          b.type === 'paragraph' ? { ...b, content: txt } : b
+                        )
+                      )
+                    }
+                    placeholder="Tulis paragraf catatan..."
+                    placeholderTextColor={theme.colors.textMuted}
+                    multiline
+                    style={[
+                      styles.paragraphBlockInput,
+                      {
+                        color: theme.colors.textSecondary,
+                        fontWeight: pBlock.format?.bold ? '700' : '400',
+                        fontStyle: pBlock.format?.italic ? 'italic' : 'normal',
+                        textDecorationLine: pBlock.format?.underline
+                          ? 'underline'
+                          : 'none',
+                      },
+                    ]}
+                  />
+                );
+              }
+
+              return (
+                <View
                   style={[
-                    styles.imageCard,
-                    { backgroundColor: theme.colors.surfaceMuted },
+                    styles.sortableSectionCard,
+                    reorderMode && {
+                      borderWidth: 1.5,
+                      borderStyle: 'dashed',
+                      borderColor: theme.colors.primary,
+                      borderRadius: 16,
+                      padding: 8,
+                    },
                   ]}
                 >
-                  {hasLoadError ? (
-                    <View style={styles.imageFallbackBox}>
-                      <Text
-                        style={{
-                          color: theme.colors.danger,
-                          fontSize: 12,
-                          fontWeight: '700',
-                          marginBottom: 4,
-                        }}
-                      >
-                        Gambar gagal dimuat
-                      </Text>
-                      <Text
-                        style={{
-                          color: theme.colors.textMuted,
-                          fontSize: 11,
-                          textAlign: 'center',
-                        }}
-                      >
-                        {block.filename}
-                      </Text>
-                    </View>
-                  ) : (
-                    <Image
-                      source={{ uri: block.url }}
-                      style={styles.attachmentImage}
-                      resizeMode="cover"
-                      onError={() =>
-                        setFailedImages((prev) => ({
-                          ...prev,
-                          [block.id]: true,
-                        }))
-                      }
-                    />
-                  )}
-                  <View style={styles.imageFilenameOverlay}>
-                    <Text style={styles.imageFilenameText}>
-                      🖼 {block.filename}
-                    </Text>
-                  </View>
-                </Pressable>
-              </View>
-            );
-          } else if (block.type === 'heading') {
-            innerContent = (
-              <TextInput
-                value={block.content}
-                onChangeText={(txt) =>
-                  pushBlocksWithHistory(
-                    updateBlockInNote(blocks, block.id, (b) =>
-                      b.type === 'heading' ? { ...b, content: txt } : b
-                    )
-                  )
-                }
-                placeholder="Sub-judul..."
-                placeholderTextColor={theme.colors.textMuted}
-                style={[
-                  styles.headingBlockInput,
-                  { color: theme.colors.textPrimary },
-                ]}
-              />
-            );
-          } else {
-            const pBlock = block as ParagraphBlock;
-            innerContent = (
-              <TextInput
-                value={pBlock.content}
-                onChangeText={(txt) =>
-                  pushBlocksWithHistory(
-                    updateBlockInNote(blocks, block.id, (b) =>
-                      b.type === 'paragraph' ? { ...b, content: txt } : b
-                    )
-                  )
-                }
-                placeholder="Tulis paragraf catatan..."
-                placeholderTextColor={theme.colors.textMuted}
-                multiline
-                style={[
-                  styles.paragraphBlockInput,
-                  {
-                    color: theme.colors.textSecondary,
-                    fontWeight: pBlock.format?.bold ? '700' : '400',
-                    fontStyle: pBlock.format?.italic ? 'italic' : 'normal',
-                    textDecorationLine: pBlock.format?.underline
-                      ? 'underline'
-                      : 'none',
-                  },
-                ]}
-              />
-            );
-          }
+                  <View
+                    style={[
+                      styles.blockReorderHeader,
+                      { backgroundColor: theme.colors.surfaceMuted },
+                    ]}
+                  >
+                    <Sortable.Handle>
+                      <View style={styles.dragHandleArea}>
+                        <Text
+                          style={[
+                            styles.dragHandleIcon,
+                            { color: theme.colors.primaryDeep },
+                          ]}
+                        >
+                          ⠿ {BLOCK_TYPE_LABELS[block.type]} • Tahan &amp; geser
+                        </Text>
+                      </View>
+                    </Sortable.Handle>
 
-          return (
-            <ReorderableBlockWrapper
-              key={block.id}
-              block={block}
-              index={index}
-              total={blocks.length}
-              reorderMode={reorderMode}
-              onEnterReorderMode={() => setReorderMode(true)}
-              onMoveUp={() =>
-                pushBlocksWithHistory(
-                  moveBlockByDirection(blocks, block.id, 'up')
-                )
-              }
-              onMoveDown={() =>
-                pushBlocksWithHistory(
-                  moveBlockByDirection(blocks, block.id, 'down')
-                )
-              }
-              onRemove={() =>
-                pushBlocksWithHistory(removeBlockFromNote(blocks, block.id))
-              }
-            >
-              {innerContent}
-            </ReorderableBlockWrapper>
-          );
-        })}
-      </ScrollView>
+                    <View style={styles.reorderActions}>
+                      {reorderMode ? (
+                        <>
+                          <Pressable
+                            onPress={() =>
+                              pushBlocksWithHistory(
+                                moveBlockByDirection(blocks, block.id, 'up')
+                              )
+                            }
+                            disabled={index === 0}
+                            style={[
+                              styles.reorderBtn,
+                              {
+                                backgroundColor: theme.colors.surface,
+                                opacity: index === 0 ? 0.35 : 1,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={{
+                                color: theme.colors.primaryDeep,
+                                fontWeight: '800',
+                              }}
+                            >
+                              ↑
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            onPress={() =>
+                              pushBlocksWithHistory(
+                                moveBlockByDirection(blocks, block.id, 'down')
+                              )
+                            }
+                            disabled={index === blocks.length - 1}
+                            style={[
+                              styles.reorderBtn,
+                              {
+                                backgroundColor: theme.colors.surface,
+                                opacity:
+                                  index === blocks.length - 1 ? 0.35 : 1,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={{
+                                color: theme.colors.primaryDeep,
+                                fontWeight: '800',
+                              }}
+                            >
+                              ↓
+                            </Text>
+                          </Pressable>
+                        </>
+                      ) : null}
+                      <Pressable
+                        onPress={() =>
+                          pushBlocksWithHistory(
+                            removeBlockFromNote(blocks, block.id)
+                          )
+                        }
+                        style={[
+                          styles.reorderBtn,
+                          { backgroundColor: theme.colors.dangerSurface },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            color: theme.colors.danger,
+                            fontWeight: '800',
+                          }}
+                        >
+                          ✕
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  {innerContent}
+                </View>
+              );
+            },
+            [
+              blocks,
+              failedImages,
+              reorderMode,
+              theme.colors,
+              pushBlocksWithHistory,
+            ]
+          )}
+        />
+      </Animated.ScrollView>
 
       {/* Sticky Bottom Formatting Toolbar matching Figma 82:137 */}
       <View
@@ -1517,6 +1474,9 @@ const styles = StyleSheet.create({
   canvasScroll: {
     paddingHorizontal: 16,
     paddingBottom: 100,
+  },
+  sortableSectionCard: {
+    width: '100%',
   },
   noteTitleInput: {
     fontSize: 22,

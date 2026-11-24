@@ -1,6 +1,7 @@
 import 'react-native-url-polyfill/auto';
 import React, { useCallback, useEffect, useState } from 'react';
 import { StatusBar, StyleSheet } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import { AuthScreen } from './src/screens/AuthScreen';
@@ -18,7 +19,6 @@ import {
   fetchTrashNotes,
   filterAndSplitNotes,
   loadPersistedNoteOrder,
-  moveNoteInOrder,
   moveNoteToTrash,
   permanentlyDeleteNote,
   restoreNoteFromTrash,
@@ -215,16 +215,10 @@ const MainShell: React.FC = () => {
             await togglePinNote(note.id, !note.is_pinned);
             await refreshData(userId, profile?.email);
           }}
-          onMoveNote={async (noteId, section, direction) => {
+          onReorderSectionNotes={async (section, reorderedSection) => {
             const { pinned, others } = filterAndSplitNotes(activeNotes);
-            const nextPinned =
-              section === 'pinned'
-                ? moveNoteInOrder(pinned, noteId, direction)
-                : pinned;
-            const nextOthers =
-              section === 'others'
-                ? moveNoteInOrder(others, noteId, direction)
-                : others;
+            const nextPinned = section === 'pinned' ? reorderedSection : pinned;
+            const nextOthers = section === 'others' ? reorderedSection : others;
             const reordered = [...nextPinned, ...nextOthers];
             setActiveNotes(reordered);
             await savePersistedNoteOrder(
@@ -250,11 +244,13 @@ const MainShell: React.FC = () => {
 
 export default function App() {
   return (
-    <SafeAreaProvider>
-      <ThemeProvider>
-        <MainShell />
-      </ThemeProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <ThemeProvider>
+          <MainShell />
+        </ThemeProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Image,
   Modal,
@@ -9,6 +9,8 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Animated, { useAnimatedRef } from 'react-native-reanimated';
+import Sortable, { SortableGridRenderItem } from 'react-native-sortables';
 import { useTheme } from '../context/ThemeContext';
 import {
   filterAndSplitNotes,
@@ -30,10 +32,9 @@ interface HomeNotesScreenProps {
   onSelectNote: (note: Note) => void;
   onCreateNote: () => void;
   onTogglePinNote: (note: Note) => void;
-  onMoveNote: (
-    noteId: string,
+  onReorderSectionNotes: (
     section: 'pinned' | 'others',
-    direction: 'prev' | 'next'
+    reorderedNotes: Note[]
   ) => void;
   onCreateCategory: (name: string) => Promise<void>;
   onNavigateTab: (tab: 'notes' | 'compose' | 'trash' | 'profile') => void;
@@ -48,15 +49,15 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
   onSelectNote,
   onCreateNote,
   onTogglePinNote,
-  onMoveNote,
+  onReorderSectionNotes,
   onCreateCategory,
   onNavigateTab,
   userInitials = 'CI',
 }) => {
   const { theme, mode } = useTheme();
+  const scrollableRef = useAnimatedRef<Animated.ScrollView>();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('Semua');
-  const [reorderMode, setReorderMode] = useState(false);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [categoryModalVisible, setCategoryModalVisible] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
@@ -90,201 +91,171 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
     setCategoryModalVisible(false);
   };
 
-  const renderNoteCard = (
-    note: Note,
-    section: 'pinned' | 'others',
-    index: number,
-    totalInSection: number
-  ) => {
-    const summary = summarizeNoteCard(note);
-    const cardBg = resolveNoteCardBackground(note.color_tint, mode);
-    const badge = getNotePrimaryBadge(note);
-    const badgeColors = resolveBadgeColors(badge.variant, mode);
-    const hasFailedImg = Boolean(failedImages[note.id]);
+  const renderNoteCard = useCallback<SortableGridRenderItem<Note>>(
+    ({ item: note }) => {
+      const summary = summarizeNoteCard(note);
+      const cardBg = resolveNoteCardBackground(note.color_tint, mode);
+      const badge = getNotePrimaryBadge(note);
+      const badgeColors = resolveBadgeColors(badge.variant, mode);
+      const hasFailedImg = Boolean(failedImages[note.id]);
 
-    return (
-      <Pressable
-        key={note.id}
-        onPress={() => onSelectNote(note)}
-        style={[
-          styles.noteCard,
-          layoutMode === 'grid' ? styles.noteCardGrid : styles.noteCardList,
-          {
-            backgroundColor: cardBg,
-            borderColor: reorderMode ? theme.colors.primary : theme.colors.border,
-          },
-        ]}
-      >
-        {/* Reorder Controls when Reorder Mode is active */}
-        {reorderMode ? (
-          <View
-            style={[
-              styles.cardReorderBar,
-              { backgroundColor: theme.colors.surfaceMuted },
-            ]}
-          >
-            <Pressable
-              onPress={() => onMoveNote(note.id, section, 'prev')}
-              disabled={index === 0}
-              style={{ opacity: index === 0 ? 0.35 : 1, paddingHorizontal: 6 }}
+      return (
+        <Sortable.Touchable
+          onTap={() => onSelectNote(note)}
+          style={[
+            styles.noteCard,
+            {
+              backgroundColor: cardBg,
+              borderColor: theme.colors.border,
+            },
+          ]}
+        >
+          {/* Card Header: Title + Pin */}
+          <View style={styles.cardHeaderRow}>
+            <Text
+              numberOfLines={2}
+              style={[styles.cardTitle, { color: theme.colors.textPrimary }]}
             >
-              <Text style={{ color: theme.colors.primaryDeep, fontWeight: '800' }}>
-                {layoutMode === 'grid' ? '←' : '↑'}
-              </Text>
-            </Pressable>
-            <Text style={{ fontSize: 10, color: theme.colors.textMuted }}>
-              Pindah
+              {note.title || 'Catatan Tanpa Judul'}
             </Text>
-            <Pressable
-              onPress={() => onMoveNote(note.id, section, 'next')}
-              disabled={index === totalInSection - 1}
-              style={{
-                opacity: index === totalInSection - 1 ? 0.35 : 1,
-                paddingHorizontal: 6,
-              }}
+            <Sortable.Touchable
+              onTap={() => onTogglePinNote(note)}
+              style={styles.pinButton}
             >
-              <Text style={{ color: theme.colors.primaryDeep, fontWeight: '800' }}>
-                {layoutMode === 'grid' ? '→' : '↓'}
+              <Text
+                style={{
+                  fontSize: 13,
+                  color: note.is_pinned
+                    ? theme.colors.primaryDeep
+                    : theme.colors.textMuted,
+                }}
+              >
+                📌
               </Text>
-            </Pressable>
+            </Sortable.Touchable>
           </View>
-        ) : null}
 
-        {/* Card Header: Title + Pin */}
-        <View style={styles.cardHeaderRow}>
-          <Text
-            numberOfLines={2}
-            style={[styles.cardTitle, { color: theme.colors.textPrimary }]}
-          >
-            {note.title || 'Catatan Tanpa Judul'}
-          </Text>
-          <Pressable
-            onPress={() => onTogglePinNote(note)}
-            hitSlop={8}
-            style={styles.pinButton}
-          >
-            <Text
-              style={{
-                fontSize: 13,
-                color: note.is_pinned
-                  ? theme.colors.primaryDeep
-                  : theme.colors.textMuted,
-              }}
-            >
-              📌
-            </Text>
-          </Pressable>
-        </View>
-
-        {/* Bootstrap Colored Category Badge */}
-        <View style={styles.categoryBadgeRow}>
-          <View
-            style={[
-              styles.categoryBadge,
-              {
-                backgroundColor: badgeColors.background,
-                borderColor: badgeColors.border,
-                borderWidth: 1,
-              },
-            ]}
-          >
-            <Text
+          {/* Bootstrap Colored Category Badge */}
+          <View style={styles.categoryBadgeRow}>
+            <View
               style={[
-                styles.categoryBadgeText,
-                { color: badgeColors.text },
+                styles.categoryBadge,
+                {
+                  backgroundColor: badgeColors.background,
+                  borderColor: badgeColors.border,
+                  borderWidth: 1,
+                },
               ]}
             >
-              {badge.name}
+              <Text
+                style={[
+                  styles.categoryBadgeText,
+                  { color: badgeColors.text },
+                ]}
+              >
+                {badge.name}
+              </Text>
+            </View>
+          </View>
+
+          {/* Image Thumbnail Preview if available */}
+          {summary.firstImage && !hasFailedImg ? (
+            <Image
+              source={{ uri: summary.firstImage.url }}
+              style={styles.cardThumbnail}
+              resizeMode="cover"
+              onError={() =>
+                setFailedImages((prev) => ({ ...prev, [note.id]: true }))
+              }
+            />
+          ) : null}
+
+          {/* Dynamic Body Preview: Checklist / Bullets / Snippet */}
+          <View style={styles.cardPreviewArea}>
+            {summary.checklistItems.length > 0 ? (
+              summary.checklistItems.map((item) => (
+                <View key={item.id} style={styles.checklistRow}>
+                  <View
+                    style={[
+                      styles.miniCheckbox,
+                      {
+                        backgroundColor: item.checked
+                          ? theme.colors.primaryDeep
+                          : 'transparent',
+                        borderColor: item.checked
+                          ? theme.colors.primaryDeep
+                          : theme.colors.textMuted,
+                      },
+                    ]}
+                  >
+                    {item.checked ? (
+                      <Text style={styles.miniCheckmark}>✓</Text>
+                    ) : null}
+                  </View>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.checklistText,
+                      {
+                        color: item.checked
+                          ? theme.colors.textMuted
+                          : theme.colors.textSecondary,
+                        textDecorationLine: item.checked
+                          ? 'line-through'
+                          : 'none',
+                      },
+                    ]}
+                  >
+                    {item.text}
+                  </Text>
+                </View>
+              ))
+            ) : summary.bulletItems.length > 0 ? (
+              summary.bulletItems.map((bullet, idx) => (
+                <Text
+                  key={idx}
+                  numberOfLines={2}
+                  style={[
+                    styles.bulletText,
+                    { color: theme.colors.textSecondary },
+                  ]}
+                >
+                  • {bullet}
+                </Text>
+              ))
+            ) : (
+              <Text
+                numberOfLines={4}
+                style={[
+                  styles.snippetText,
+                  { color: theme.colors.textSecondary },
+                ]}
+              >
+                {summary.snippet || 'Ketuk untuk mulai menulis...'}
+              </Text>
+            )}
+          </View>
+
+          {/* Card Footer: Timestamp + Type Indicator */}
+          <View style={styles.cardFooterRow}>
+            <Text
+              style={[styles.timestampText, { color: theme.colors.textMuted }]}
+            >
+              {formatRelativeTime(note.updated_at)}
+            </Text>
+            <Text style={[styles.footerIcon, { color: theme.colors.textMuted }]}>
+              {summary.checklistItems.length > 0
+                ? '☑'
+                : summary.firstImage
+                ? '🖼'
+                : '📄'}
             </Text>
           </View>
-        </View>
-
-        {/* Image Thumbnail Preview if available */}
-        {summary.firstImage && !hasFailedImg ? (
-          <Image
-            source={{ uri: summary.firstImage.url }}
-            style={styles.cardThumbnail}
-            resizeMode="cover"
-            onError={() =>
-              setFailedImages((prev) => ({ ...prev, [note.id]: true }))
-            }
-          />
-        ) : null}
-
-        {/* Dynamic Body Preview: Checklist / Bullets / Snippet */}
-        <View style={styles.cardPreviewArea}>
-          {summary.checklistItems.length > 0 ? (
-            summary.checklistItems.map((item) => (
-              <View key={item.id} style={styles.checklistRow}>
-                <View
-                  style={[
-                    styles.miniCheckbox,
-                    {
-                      backgroundColor: item.checked
-                        ? theme.colors.primaryDeep
-                        : 'transparent',
-                      borderColor: item.checked
-                        ? theme.colors.primaryDeep
-                        : theme.colors.textMuted,
-                    },
-                  ]}
-                >
-                  {item.checked ? (
-                    <Text style={styles.miniCheckmark}>✓</Text>
-                  ) : null}
-                </View>
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.checklistText,
-                    {
-                      color: item.checked
-                        ? theme.colors.textMuted
-                        : theme.colors.textSecondary,
-                      textDecorationLine: item.checked ? 'line-through' : 'none',
-                    },
-                  ]}
-                >
-                  {item.text}
-                </Text>
-              </View>
-            ))
-          ) : summary.bulletItems.length > 0 ? (
-            summary.bulletItems.map((bullet, idx) => (
-              <Text
-                key={idx}
-                numberOfLines={2}
-                style={[styles.bulletText, { color: theme.colors.textSecondary }]}
-              >
-                • {bullet}
-              </Text>
-            ))
-          ) : (
-            <Text
-              numberOfLines={4}
-              style={[styles.snippetText, { color: theme.colors.textSecondary }]}
-            >
-              {summary.snippet || 'Ketuk untuk mulai menulis...'}
-            </Text>
-          )}
-        </View>
-
-        {/* Card Footer: Timestamp + Type Indicator */}
-        <View style={styles.cardFooterRow}>
-          <Text style={[styles.timestampText, { color: theme.colors.textMuted }]}>
-            {formatRelativeTime(note.updated_at)}
-          </Text>
-          <Text style={[styles.footerIcon, { color: theme.colors.textMuted }]}>
-            {summary.checklistItems.length > 0
-              ? '☑'
-              : summary.firstImage
-              ? '🖼'
-              : '📄'}
-          </Text>
-        </View>
-      </Pressable>
-    );
-  };
+        </Sortable.Touchable>
+      );
+    },
+    [failedImages, mode, onSelectNote, onTogglePinNote, theme.colors]
+  );
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
@@ -302,27 +273,9 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
           HOME<Text style={{ color: theme.colors.primary }}>NOTES</Text>
         </Text>
         <View style={styles.topBarActions}>
-          <Pressable
-            onPress={() => setReorderMode((prev) => !prev)}
-            style={[
-              styles.reorderTopBtn,
-              {
-                backgroundColor: reorderMode
-                  ? theme.colors.primary
-                  : theme.colors.surfaceMuted,
-              },
-            ]}
-          >
-            <Text
-              style={{
-                fontSize: 11,
-                fontWeight: '700',
-                color: reorderMode ? '#FFFFFF' : theme.colors.primaryDeep,
-              }}
-            >
-              {reorderMode ? '✓ Selesai' : '⇅ Urutkan'}
-            </Text>
-          </Pressable>
+          <Text style={[styles.holdHintPill, { color: theme.colors.textMuted }]}>
+            Hold kartu untuk pindah
+          </Text>
           <Pressable
             onPress={() => onNavigateTab('profile')}
             style={[
@@ -337,7 +290,8 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
         </View>
       </View>
 
-      <ScrollView
+      <Animated.ScrollView
+        ref={scrollableRef}
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
       >
@@ -456,7 +410,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
           </View>
         </ScrollView>
 
-        {/* PINNED Section */}
+        {/* PINNED Section (Hold & Drag Sortable Grid/List) */}
         {pinned.length > 0 ? (
           <View style={styles.sectionBlock}>
             <View style={styles.sectionHeaderRow}>
@@ -484,19 +438,23 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                 </Text>
               </View>
             </View>
-            <View
-              style={
-                layoutMode === 'grid' ? styles.gridWrap : styles.listWrap
-              }
-            >
-              {pinned.map((note, idx) =>
-                renderNoteCard(note, 'pinned', idx, pinned.length)
-              )}
-            </View>
+            <Sortable.Grid
+              columns={layoutMode === 'grid' ? 2 : 1}
+              data={pinned}
+              keyExtractor={(item) => item.id}
+              renderItem={renderNoteCard}
+              rowGap={12}
+              columnGap={12}
+              dragActivationDelay={220}
+              activeItemScale={1.03}
+              activeItemShadowOpacity={0.18}
+              scrollableRef={scrollableRef}
+              onDragEnd={({ data }) => onReorderSectionNotes('pinned', data)}
+            />
           </View>
         ) : null}
 
-        {/* LAINNYA Section */}
+        {/* LAINNYA Section (Hold & Drag Sortable Grid/List) */}
         <View style={styles.sectionBlock}>
           <View style={styles.sectionHeaderRow}>
             <Text
@@ -551,18 +509,22 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
               </Text>
             </View>
           ) : (
-            <View
-              style={
-                layoutMode === 'grid' ? styles.gridWrap : styles.listWrap
-              }
-            >
-              {others.map((note, idx) =>
-                renderNoteCard(note, 'others', idx, others.length)
-              )}
-            </View>
+            <Sortable.Grid
+              columns={layoutMode === 'grid' ? 2 : 1}
+              data={others}
+              keyExtractor={(item) => item.id}
+              renderItem={renderNoteCard}
+              rowGap={12}
+              columnGap={12}
+              dragActivationDelay={220}
+              activeItemScale={1.03}
+              activeItemShadowOpacity={0.18}
+              scrollableRef={scrollableRef}
+              onDragEnd={({ data }) => onReorderSectionNotes('others', data)}
+            />
           )}
         </View>
-      </ScrollView>
+      </Animated.ScrollView>
 
       {/* Floating Action Button (+) */}
       <Pressable
@@ -708,10 +670,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  reorderTopBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 12,
+  holdHintPill: {
+    fontSize: 10.5,
+    fontWeight: '600',
   },
   avatarCircle: {
     width: 34,
@@ -804,35 +765,10 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '800',
   },
-  gridWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    rowGap: 12,
-  },
-  listWrap: {
-    flexDirection: 'column',
-    gap: 12,
-  },
   noteCard: {
     borderRadius: 18,
     padding: 14,
     borderWidth: 1,
-  },
-  noteCardGrid: {
-    width: '48.5%',
-  },
-  noteCardList: {
-    width: '100%',
-  },
-  cardReorderBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderRadius: 8,
-    paddingVertical: 4,
-    paddingHorizontal: 6,
-    marginBottom: 8,
   },
   cardHeaderRow: {
     flexDirection: 'row',
