@@ -45,6 +45,7 @@ interface HomeNotesScreenProps {
   onSelectNote: (note: Note) => void;
   onCreateNote: () => void;
   onTogglePinNote: (note: Note) => void;
+  onBatchMoveToTrash: (noteIds: string[]) => Promise<void>;
   onReorderSectionNotes: (
     section: 'pinned' | 'others',
     reorderedNotes: Note[]
@@ -72,6 +73,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
   onSelectNote,
   onCreateNote,
   onTogglePinNote,
+  onBatchMoveToTrash,
   onReorderSectionNotes,
   onCreateCategory,
   onNavigateTab,
@@ -90,6 +92,10 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [categoryModalVisible, setCategoryModalVisible] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
+  const [isHoldingCard, setIsHoldingCard] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [batchDeleting, setBatchDeleting] = useState(false);
 
   const { pinned, others } = useMemo(
     () =>
@@ -104,6 +110,50 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
   useEffect(() => {
     setVisibleOthersCount(DEFAULT_PAGE_SIZE);
   }, [searchQuery, selectedCategory]);
+
+  // Keep selected IDs aligned with currently available active notes
+  useEffect(() => {
+    const activeIdSet = new Set(notes.map((n) => n.id));
+    setSelectedIds((prev) => {
+      const next = prev.filter((id) => activeIdSet.has(id));
+      if (selectionMode && next.length === 0) {
+        setSelectionMode(false);
+      }
+      return next;
+    });
+  }, [notes, selectionMode]);
+
+  const toggleSelectNoteId = useCallback((noteId: string) => {
+    setSelectedIds((prev) => {
+      const exists = prev.includes(noteId);
+      const next = exists
+        ? prev.filter((id) => id !== noteId)
+        : [...prev, noteId];
+      if (next.length === 0) {
+        setSelectionMode(false);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleExitSelectionMode = useCallback(() => {
+    setSelectionMode(false);
+    setSelectedIds([]);
+  }, []);
+
+  const handleBatchDelete = useCallback(async () => {
+    if (selectedIds.length === 0 || batchDeleting) {
+      return;
+    }
+    setBatchDeleting(true);
+    try {
+      await onBatchMoveToTrash(selectedIds);
+      setSelectionMode(false);
+      setSelectedIds([]);
+    } finally {
+      setBatchDeleting(false);
+    }
+  }, [batchDeleting, onBatchMoveToTrash, selectedIds]);
 
   const paginatedOthers = useMemo(
     () => paginateItems(others, visibleOthersCount),
@@ -155,21 +205,27 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
       const badge = getNotePrimaryBadge(note);
       const badgeColors = resolveBadgeColors(badge.variant, mode);
       const hasFailedImg = Boolean(failedImages[note.id]);
+      const isSelected = selectedIds.includes(note.id);
 
       return (
         <Sortable.Touchable
-          onTap={() => onSelectNote(note)}
+          onTap={() =>
+            selectionMode ? toggleSelectNoteId(note.id) : onSelectNote(note)
+          }
           style={[
             styles.noteCard,
             {
               backgroundColor: cardBg,
-              borderColor: theme.colors.border,
+              borderColor: isSelected
+                ? theme.colors.danger
+                : theme.colors.border,
+              borderWidth: isSelected ? 2 : 1,
               overflow: 'hidden',
             },
           ]}
         >
           <NoteBackgroundPattern colorTint={note.color_tint} compact />
-          {/* Card Header: Title + Pin */}
+          {/* Card Header: Title + Pin or Batch Selection Indicator */}
           <View style={styles.cardHeaderRow}>
             <Text
               numberOfLines={2}
@@ -177,20 +233,40 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
             >
               {note.title || t.common.untitledNote}
             </Text>
-            <Sortable.Touchable
-              onTap={() => onTogglePinNote(note)}
-              style={styles.pinButton}
-            >
-              <FontAwesome5
-                name="thumbtack"
-                size={12}
-                color={
-                  note.is_pinned
-                    ? theme.colors.primaryDeep
-                    : theme.colors.textMuted
-                }
-              />
-            </Sortable.Touchable>
+            {selectionMode ? (
+              <View
+                style={[
+                  styles.selectCheckBadge,
+                  {
+                    backgroundColor: isSelected
+                      ? theme.colors.danger
+                      : theme.colors.surfaceMuted,
+                    borderColor: isSelected
+                      ? theme.colors.danger
+                      : theme.colors.border,
+                  },
+                ]}
+              >
+                {isSelected ? (
+                  <Feather name="check" size={11} color="#FFFFFF" />
+                ) : null}
+              </View>
+            ) : (
+              <Sortable.Touchable
+                onTap={() => onTogglePinNote(note)}
+                style={styles.pinButton}
+              >
+                <FontAwesome5
+                  name="thumbtack"
+                  size={12}
+                  color={
+                    note.is_pinned
+                      ? theme.colors.primaryDeep
+                      : theme.colors.textMuted
+                  }
+                />
+              </Sortable.Touchable>
+            )}
           </View>
 
           {/* Bootstrap Colored Category Badge */}
@@ -340,36 +416,153 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
           },
         ]}
       >
-        <Text style={[styles.topBarTitle, { color: theme.colors.textPrimary }]}>
-          {t.home.headerTitlePrefix}{' '}
-          <Text style={{ color: theme.colors.primary }}>
-            {t.home.headerTitleSuffix}
-          </Text>
-        </Text>
-        <View style={styles.topBarActions}>
-          <ScalePressable
-            onPress={() => onNavigateTab('profile')}
-            style={[
-              styles.avatarCircle,
-              {
-                backgroundColor: theme.colors.primaryHighlight,
-                overflow: 'hidden',
-              },
-            ]}
-          >
-            {avatarUrl ? (
-              <Image
-                source={{ uri: avatarUrl }}
-                style={{ width: '100%', height: '100%' }}
-                resizeMode="cover"
-              />
-            ) : (
-              <Text style={[styles.avatarText, { color: theme.colors.primaryDeep }]}>
-                {userInitials}
+        {selectionMode ? (
+          <>
+            <View style={styles.batchLeftGroup}>
+              <ScalePressable
+                onPress={handleExitSelectionMode}
+                style={[
+                  styles.batchCancelBtn,
+                  { backgroundColor: theme.colors.surfaceMuted },
+                ]}
+              >
+                <Feather
+                  name="x"
+                  size={15}
+                  color={theme.colors.textPrimary}
+                />
+              </ScalePressable>
+              <Text
+                style={[
+                  styles.batchCountText,
+                  { color: theme.colors.textPrimary },
+                ]}
+              >
+                {selectedIds.length} {t.home.batchSelectedSuffix}
               </Text>
-            )}
-          </ScalePressable>
-        </View>
+            </View>
+            <View style={styles.topBarActions}>
+              <ScalePressable
+                onPress={() => {
+                  const allVisibleIds = [
+                    ...pinned.map((n) => n.id),
+                    ...others.map((n) => n.id),
+                  ];
+                  if (selectedIds.length >= allVisibleIds.length) {
+                    handleExitSelectionMode();
+                  } else {
+                    setSelectedIds(allVisibleIds);
+                  }
+                }}
+                style={[
+                  styles.selectAllBtn,
+                  { backgroundColor: theme.colors.surfaceMuted },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.selectAllText,
+                    { color: theme.colors.textSecondary },
+                  ]}
+                >
+                  {t.home.selectAll}
+                </Text>
+              </ScalePressable>
+              <ScalePressable
+                onPress={handleBatchDelete}
+                style={[
+                  styles.batchDeleteBtn,
+                  {
+                    backgroundColor: theme.colors.dangerSurface,
+                    opacity: selectedIds.length === 0 || batchDeleting ? 0.5 : 1,
+                  },
+                ]}
+              >
+                {batchDeleting ? (
+                  <ActivityIndicator size="small" color={theme.colors.danger} />
+                ) : (
+                  <>
+                    <Feather
+                      name="trash-2"
+                      size={15}
+                      color={theme.colors.danger}
+                    />
+                    <Text
+                      style={[
+                        styles.batchDeleteText,
+                        { color: theme.colors.danger },
+                      ]}
+                    >
+                      {t.home.batchDelete}
+                    </Text>
+                  </>
+                )}
+              </ScalePressable>
+            </View>
+          </>
+        ) : (
+          <>
+            <Text
+              style={[styles.topBarTitle, { color: theme.colors.textPrimary }]}
+            >
+              {t.home.headerTitlePrefix}{' '}
+              <Text style={{ color: theme.colors.primary }}>
+                {t.home.headerTitleSuffix}
+              </Text>
+            </Text>
+            <View style={styles.topBarActions}>
+              {isHoldingCard ? (
+                <View
+                  style={[
+                    styles.batchDeleteBtn,
+                    { backgroundColor: theme.colors.dangerSurface },
+                  ]}
+                >
+                  <Feather
+                    name="trash-2"
+                    size={15}
+                    color={theme.colors.danger}
+                  />
+                  <Text
+                    style={[
+                      styles.batchDeleteText,
+                      { color: theme.colors.danger },
+                    ]}
+                  >
+                    {t.home.batchDelete}
+                  </Text>
+                </View>
+              ) : null}
+              <ScalePressable
+                onPress={() => onNavigateTab('profile')}
+                style={[
+                  styles.avatarCircle,
+                  {
+                    backgroundColor: theme.colors.primaryHighlight,
+                    overflow: 'hidden',
+                  },
+                ]}
+              >
+                {avatarUrl ? (
+                  <Image
+                    source={{ uri: avatarUrl }}
+                    style={{ width: '100%', height: '100%' }}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <Text
+                    style={[
+                      styles.avatarText,
+                      { color: theme.colors.primaryDeep },
+                    ]}
+                  >
+                    {userInitials}
+                  </Text>
+                )}
+              </ScalePressable>
+            </View>
+          </>
+        )}
       </View>
 
       <Animated.ScrollView
@@ -595,7 +788,16 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                     flex: 1,
                   }}
                   scrollableRef={scrollableRef}
-                  onDragEnd={({ data }) => onReorderSectionNotes('pinned', data)}
+                  onDragStart={() => setIsHoldingCard(true)}
+                  onDragEnd={({ data, fromIndex, toIndex, key }) => {
+                    setIsHoldingCard(false);
+                    if (fromIndex !== toIndex) {
+                      onReorderSectionNotes('pinned', data);
+                    } else {
+                      setSelectionMode(true);
+                      toggleSelectNoteId(key);
+                    }
+                  }}
                 />
               </Animated.View>
             ) : null}
@@ -681,12 +883,19 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                       flex: 1,
                     }}
                     scrollableRef={scrollableRef}
-                    onDragEnd={({ data }) =>
-                      onReorderSectionNotes('others', [
-                        ...data,
-                        ...others.slice(data.length),
-                      ])
-                    }
+                    onDragStart={() => setIsHoldingCard(true)}
+                    onDragEnd={({ data, fromIndex, toIndex, key }) => {
+                      setIsHoldingCard(false);
+                      if (fromIndex !== toIndex) {
+                        onReorderSectionNotes('others', [
+                          ...data,
+                          ...others.slice(data.length),
+                        ]);
+                      } else {
+                        setSelectionMode(true);
+                        toggleSelectNoteId(key);
+                      }
+                    }}
                   />
                   {paginatedOthers.hasMore ? (
                     <ScalePressable
@@ -1145,5 +1354,50 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 9,
     borderRadius: 10,
+  },
+  batchLeftGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  batchCancelBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  batchCountText: {
+    fontSize: 14,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  selectAllBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 9999,
+  },
+  selectAllText: {
+    fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.semibold,
+  },
+  batchDeleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 9999,
+  },
+  batchDeleteText: {
+    fontSize: 12,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  selectCheckBadge: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

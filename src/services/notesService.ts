@@ -968,6 +968,26 @@ export async function moveNoteToTrash(
   return data as Note;
 }
 
+export async function batchMoveNotesToTrash(
+  noteIds: string[],
+  client: SupabaseClient = supabase
+): Promise<void> {
+  if (!noteIds.length) {
+    return;
+  }
+  const { error } = await client
+    .from('notes')
+    .update({
+      deleted_at: new Date().toISOString(),
+      is_pinned: false,
+    })
+    .in('id', noteIds);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
 export async function restoreNoteFromTrash(
   noteId: string,
   client: SupabaseClient = supabase

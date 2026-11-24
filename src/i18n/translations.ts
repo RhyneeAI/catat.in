@@ -62,6 +62,9 @@ export interface Translations {
     navTrash: string;
     newCategoryTitle: string;
     newCategoryPlaceholder: string;
+    batchSelectedSuffix: string;
+    batchDelete: string;
+    selectAll: string;
   };
   editor: {
     title: string;
@@ -111,6 +114,11 @@ export interface Translations {
     noPreview: string;
     sketchAttached: string;
     restore: string;
+    confirmSingleTitle: string;
+    confirmSingleDesc: string;
+    confirmEmptyTitle: string;
+    confirmEmptyDesc: string;
+    confirmDeleteBtn: string;
   };
   profile: {
     title: string;
@@ -192,6 +200,9 @@ export const translations: Record<AppLanguage, Translations> = {
       navTrash: 'Sampah',
       newCategoryTitle: 'Tambah Kategori Baru',
       newCategoryPlaceholder: 'Mis. Skripsi, Desain, Keuangan...',
+      batchSelectedSuffix: 'dipilih',
+      batchDelete: 'Hapus',
+      selectAll: 'Pilih Semua',
     },
     editor: {
       title: 'Editor Catatan',
@@ -242,6 +253,13 @@ export const translations: Record<AppLanguage, Translations> = {
       noPreview: 'Tidak ada pratinjau teks.',
       sketchAttached: '1 lampiran gambar',
       restore: 'Pulihkan',
+      confirmSingleTitle: 'Hapus Permanen?',
+      confirmSingleDesc:
+        'Catatan ini akan dihapus secara permanen dan tidak bisa dikembalikan lagi.',
+      confirmEmptyTitle: 'Kosongkan Sampah?',
+      confirmEmptyDesc:
+        'Semua catatan di Sampah akan dihapus secara permanen dan tidak bisa dikembalikan.',
+      confirmDeleteBtn: 'Hapus Permanen',
     },
     profile: {
       title: 'Profil & Pengaturan',
@@ -321,6 +339,9 @@ export const translations: Record<AppLanguage, Translations> = {
       navTrash: 'Trash',
       newCategoryTitle: 'Add New Category',
       newCategoryPlaceholder: 'e.g. Study, Design, Finance...',
+      batchSelectedSuffix: 'selected',
+      batchDelete: 'Delete',
+      selectAll: 'Select All',
     },
     editor: {
       title: 'Note Editor',
@@ -371,6 +392,13 @@ export const translations: Record<AppLanguage, Translations> = {
       noPreview: 'No text preview.',
       sketchAttached: '1 attachment included',
       restore: 'Restore',
+      confirmSingleTitle: 'Delete Permanently?',
+      confirmSingleDesc:
+        'This note will be permanently deleted and cannot be recovered.',
+      confirmEmptyTitle: 'Empty Trash?',
+      confirmEmptyDesc:
+        'All notes in Trash will be permanently deleted and cannot be recovered.',
+      confirmDeleteBtn: 'Delete Forever',
     },
     profile: {
       title: 'Profile & Settings',

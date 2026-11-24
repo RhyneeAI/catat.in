@@ -2,6 +2,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
   ScrollView,
@@ -54,6 +55,27 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
   const { language, t } = useLanguage();
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [visibleCount, setVisibleCount] = useState<number>(DEFAULT_PAGE_SIZE);
+  const [pendingDeleteAction, setPendingDeleteAction] = useState<
+    { type: 'single'; note: Note } | { type: 'emptyAll' } | null
+  >(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const handleConfirmPermanentDelete = async () => {
+    if (!pendingDeleteAction || deleting) {
+      return;
+    }
+    setDeleting(true);
+    try {
+      if (pendingDeleteAction.type === 'single') {
+        await onPermanentDeleteNote(pendingDeleteAction.note);
+      } else {
+        await onEmptyTrash();
+      }
+      setPendingDeleteAction(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const paginatedTrash = useMemo(
     () => paginateItems(trashNotes, visibleCount),
@@ -150,7 +172,7 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
               </View>
               {trashNotes.length > 0 ? (
                 <ScalePressable
-                  onPress={onEmptyTrash}
+                  onPress={() => setPendingDeleteAction({ type: 'emptyAll' })}
                   style={[
                     styles.emptyTrashBtn,
                     { backgroundColor: theme.colors.dangerSurface },
@@ -428,7 +450,9 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
                           </ScalePressable>
 
                           <ScalePressable
-                            onPress={() => onPermanentDeleteNote(note)}
+                            onPress={() =>
+                              setPendingDeleteAction({ type: 'single', note })
+                            }
                             style={styles.deletePermBtn}
                           >
                             <Feather
@@ -471,6 +495,95 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
           </>
         )}
       </ScrollView>
+
+      <Modal
+        visible={Boolean(pendingDeleteAction)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!deleting) setPendingDeleteAction(null);
+        }}
+      >
+        <View style={styles.modalBackdrop}>
+          <View
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.modalIconWrap,
+                { backgroundColor: theme.colors.dangerSurface },
+              ]}
+            >
+              <Feather
+                name="alert-triangle"
+                size={22}
+                color={theme.colors.danger}
+              />
+            </View>
+            <Text
+              style={[styles.modalTitle, { color: theme.colors.textPrimary }]}
+            >
+              {pendingDeleteAction?.type === 'emptyAll'
+                ? t.trash.confirmEmptyTitle
+                : t.trash.confirmSingleTitle}
+            </Text>
+            <Text
+              style={[
+                styles.modalDesc,
+                { color: theme.colors.textSecondary },
+              ]}
+            >
+              {pendingDeleteAction?.type === 'emptyAll'
+                ? t.trash.confirmEmptyDesc
+                : t.trash.confirmSingleDesc}
+            </Text>
+            <View style={styles.modalActions}>
+              <ScalePressable
+                onPress={() => {
+                  if (!deleting) setPendingDeleteAction(null);
+                }}
+                style={[
+                  styles.modalBtn,
+                  { backgroundColor: theme.colors.surfaceMuted },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.modalBtnText,
+                    { color: theme.colors.textSecondary },
+                  ]}
+                >
+                  {t.common.cancel}
+                </Text>
+              </ScalePressable>
+              <ScalePressable
+                onPress={handleConfirmPermanentDelete}
+                style={[
+                  styles.modalBtn,
+                  {
+                    backgroundColor: theme.colors.danger,
+                    opacity: deleting ? 0.7 : 1,
+                  },
+                ]}
+              >
+                {deleting ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={[styles.modalBtnText, { color: '#FFFFFF' }]}>
+                    {t.trash.confirmDeleteBtn}
+                  </Text>
+                )}
+              </ScalePressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -692,5 +805,52 @@ const styles = StyleSheet.create({
   lazyLoadText: {
     fontSize: 12,
     fontFamily: FONT_FAMILIES.medium,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.55)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 20,
+  },
+  modalIconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontFamily: FONT_FAMILIES.extrabold,
+    marginBottom: 6,
+  },
+  modalDesc: {
+    fontSize: 13,
+    fontFamily: FONT_FAMILIES.regular,
+    lineHeight: 19,
+    marginBottom: 18,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+  },
+  modalBtn: {
+    minWidth: 92,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  modalBtnText: {
+    fontSize: 13,
+    fontFamily: FONT_FAMILIES.bold,
   },
 });

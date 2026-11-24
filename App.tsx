@@ -33,6 +33,7 @@ import { TrashScreen } from './src/screens/TrashScreen';
 import { fetchUserProfile, signOutUser } from './src/services/authService';
 import {
   applyCustomNoteOrder,
+  batchMoveNotesToTrash,
   createCategory,
   emptyUserTrash,
   fetchActiveNotes,
@@ -237,6 +238,10 @@ const MainShell: React.FC = () => {
                 onCreateNote={handleCreateNewNote}
                 onTogglePinNote={async (note) => {
                   await togglePinNote(note.id, !note.is_pinned);
+                  await refreshData(userId, profile?.email);
+                }}
+                onBatchMoveToTrash={async (noteIds) => {
+                  await batchMoveNotesToTrash(noteIds);
                   await refreshData(userId, profile?.email);
                 }}
                 onReorderSectionNotes={async (section, reorderedSection) => {

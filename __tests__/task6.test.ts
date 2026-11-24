@@ -1,5 +1,6 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import {
+  batchMoveNotesToTrash,
   calculateTrashRetention,
   emptyUserTrash,
   moveNoteToTrash,
@@ -132,5 +133,24 @@ describe('Task 6: Trash Screen & 30-Day Retention Policy', () => {
 
     await emptyUserTrash('u1', [noteWithImage], mockClient);
     expect(removeStorageMock).toHaveBeenCalledTimes(2);
+  });
+
+  test('batch moves multiple selected notes to Trash at once', async () => {
+    const inMock = jest.fn(async () => ({ error: null }));
+    const updateMock = jest.fn(() => ({ in: inMock }));
+    const mockClient = {
+      from: jest.fn(() => ({
+        update: updateMock,
+      })),
+    } as unknown as SupabaseClient;
+
+    await batchMoveNotesToTrash(['n1', 'n2', 'n3'], mockClient);
+    expect(updateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        is_pinned: false,
+        deleted_at: expect.any(String),
+      })
+    );
+    expect(inMock).toHaveBeenCalledWith('id', ['n1', 'n2', 'n3']);
   });
 });
