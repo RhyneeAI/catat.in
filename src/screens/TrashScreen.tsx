@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Image,
   Pressable,
@@ -10,8 +10,10 @@ import {
 import { useTheme } from '../context/ThemeContext';
 import {
   calculateTrashRetention,
+  getNotePrimaryBadge,
   summarizeNoteCard,
 } from '../services/notesService';
+import { resolveBadgeColors } from '../theme/theme';
 import { Note } from '../types/models';
 
 interface TrashScreenProps {
@@ -33,7 +35,8 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
   onNavigateProfile,
   userInitials = 'CI',
 }) => {
-  const { theme } = useTheme();
+  const { theme, mode } = useTheme();
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
@@ -134,8 +137,9 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
               note.deleted_at || new Date().toISOString()
             );
             const summary = summarizeNoteCard(note);
-            const categoryLabel =
-              note.category_name || note.labels[0] || 'Umum';
+            const badge = getNotePrimaryBadge(note);
+            const badgeColors = resolveBadgeColors(badge.variant, mode);
+            const hasImgErr = Boolean(failedImages[note.id]);
 
             return (
               <View
@@ -154,16 +158,20 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
                     <View
                       style={[
                         styles.categoryChip,
-                        { backgroundColor: theme.colors.surfaceMuted },
+                        {
+                          backgroundColor: badgeColors.background,
+                          borderColor: badgeColors.border,
+                          borderWidth: 1,
+                        },
                       ]}
                     >
                       <Text
                         style={[
                           styles.categoryChipText,
-                          { color: theme.colors.textSecondary },
+                          { color: badgeColors.text },
                         ]}
                       >
-                        {categoryLabel}
+                        {badge.name}
                       </Text>
                     </View>
 
@@ -226,12 +234,18 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
                   </Text>
                 )}
 
-                {summary.firstImage ? (
+                {summary.firstImage && !hasImgErr ? (
                   <View style={styles.imagePreviewBox}>
                     <Image
                       source={{ uri: summary.firstImage.url }}
                       style={styles.previewImage}
                       resizeMode="cover"
+                      onError={() =>
+                        setFailedImages((prev) => ({
+                          ...prev,
+                          [note.id]: true,
+                        }))
+                      }
                     />
                     <View style={styles.imageOverlayBadge}>
                       <Text style={styles.imageOverlayText}>

@@ -1,13 +1,60 @@
 import { SupabaseClient } from '@supabase/supabase-js';
-import { STORAGE_BUCKET, supabase } from './supabaseClient';
 import {
+  createAdaptiveStorage,
+  STORAGE_BUCKET,
+  StorageAdapter,
+  supabase,
+} from './supabaseClient';
+import {
+  BadgeVariant,
   Category,
   ChecklistBlock,
   ChecklistItem,
   ImageBlock,
   Note,
   NoteBlock,
+  ParsedLabelBadge,
 } from '../types/models';
+
+const VALID_BADGE_VARIANTS: BadgeVariant[] = [
+  'primary',
+  'secondary',
+  'warning',
+  'success',
+  'danger',
+  'info',
+];
+
+export function parseLabelBadge(rawLabel: string): ParsedLabelBadge {
+  const trimmed = (rawLabel || '').trim();
+  const sepIndex = trimmed.lastIndexOf('::');
+  if (sepIndex > 0) {
+    const name = trimmed.slice(0, sepIndex).trim();
+    const candidate = trimmed.slice(sepIndex + 2).trim() as BadgeVariant;
+    if (VALID_BADGE_VARIANTS.includes(candidate)) {
+      return { name, variant: candidate };
+    }
+  }
+  return { name: trimmed || 'Umum', variant: 'primary' };
+}
+
+export function formatLabelBadge(name: string, variant: BadgeVariant = 'primary'): string {
+  const cleanName = name.trim();
+  if (!cleanName) {
+    return '';
+  }
+  return variant === 'primary' ? cleanName : `${cleanName}::${variant}`;
+}
+
+export function getNotePrimaryBadge(note: Note): ParsedLabelBadge {
+  if (note.labels && note.labels.length > 0) {
+    return parseLabelBadge(note.labels[0]);
+  }
+  return {
+    name: note.category_name || 'Umum',
+    variant: 'primary',
+  };
+}
 
 export const TRASH_RETENTION_DAYS = 30;
 
@@ -117,7 +164,11 @@ export function filterAndSplitNotes(
       options.categoryName &&
       options.categoryName !== 'Semua' &&
       note.category_name?.toLowerCase() !== options.categoryName.toLowerCase() &&
-      !note.labels.some((l) => l.toLowerCase() === options.categoryName?.toLowerCase())
+      !note.labels.some(
+        (l) =>
+          parseLabelBadge(l).name.toLowerCase() ===
+          options.categoryName?.toLowerCase()
+      )
     ) {
       return false;
     }
@@ -129,7 +180,7 @@ export function filterAndSplitNotes(
     const haystack = [
       note.title,
       note.category_name ?? '',
-      note.labels.join(' '),
+      note.labels.map((l) => parseLabelBadge(l).name).join(' '),
       ...note.content.map(extractBlockSearchableText),
     ]
       .join(' ')
@@ -296,6 +347,131 @@ export function removeBlockFromNote(blocks: NoteBlock[], blockId: string): NoteB
   return blocks.filter((b) => b.id !== blockId);
 }
 
+export function moveBlockInNote(
+  blocks: NoteBlock[],
+  fromIndex: number,
+  toIndex: number
+): NoteBlock[] {
+  if (
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= blocks.length ||
+    toIndex >= blocks.length ||
+    fromIndex === toIndex
+  ) {
+    return blocks;
+  }
+  const next = [...blocks];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next;
+}
+
+export function moveBlockByDirection(
+  blocks: NoteBlock[],
+  blockId: string,
+  direction: 'up' | 'down'
+): NoteBlock[] {
+  const index = blocks.findIndex((b) => b.id === blockId);
+  if (index === -1) {
+    return blocks;
+  }
+  const targetIndex = direction === 'up' ? index - 1 : index + 1;
+  return moveBlockInNote(blocks, index, targetIndex);
+}
+
+export function applyCustomNoteOrder(notes: Note[], orderedIds: string[]): Note[] {
+  if (!orderedIds.length) {
+    return notes;
+  }
+  const rankMap = new Map<string, number>();
+  orderedIds.forEach((id, idx) => rankMap.set(id, idx));
+
+  return [...notes].sort((a, b) => {
+    const rankA = rankMap.get(a.id);
+    const rankB = rankMap.get(b.id);
+    if (rankA !== undefined && rankB !== undefined) {
+      return rankA - rankB;
+    }
+    if (rankA !== undefined) return -1;
+    if (rankB !== undefined) return 1;
+    return 0;
+  });
+}
+
+export function moveNoteInOrder(
+  sectionNotes: Note[],
+  noteId: string,
+  direction: 'prev' | 'next'
+): Note[] {
+  const index = sectionNotes.findIndex((n) => n.id === noteId);
+  if (index === -1) {
+    return sectionNotes;
+  }
+  const targetIndex = direction === 'prev' ? index - 1 : index + 1;
+  if (targetIndex < 0 || targetIndex >= sectionNotes.length) {
+    return sectionNotes;
+  }
+  const next = [...sectionNotes];
+  const [moved] = next.splice(index, 1);
+  next.splice(targetIndex, 0, moved);
+  return next;
+}
+
+export async function loadPersistedNoteOrder(
+  userId: string,
+  storage: StorageAdapter = createAdaptiveStorage()
+): Promise<string[]> {
+  try {
+    const raw = await storage.getItem(`catatin_note_order_${userId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as string[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function savePersistedNoteOrder(
+  userId: string,
+  orderedIds: string[],
+  storage: StorageAdapter = createAdaptiveStorage()
+): Promise<void> {
+  await storage.setItem(`catatin_note_order_${userId}`, JSON.stringify(orderedIds));
+}
+
+export function decodeBase64ToUint8Array(base64: string): Uint8Array {
+  const clean = base64.replace(/^data:[^;]+;base64,/, '').replace(/\s/g, '');
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const lookup = new Uint8Array(256);
+  lookup.fill(255);
+  for (let i = 0; i < chars.length; i++) {
+    lookup[chars.charCodeAt(i)] = i;
+  }
+
+  let bufferLength = (clean.length * 3) / 4;
+  if (clean.endsWith('==')) bufferLength -= 2;
+  else if (clean.endsWith('=')) bufferLength -= 1;
+
+  const bytes = new Uint8Array(bufferLength);
+  let p = 0;
+  for (let i = 0; i < clean.length; i += 4) {
+    const enc1 = lookup[clean.charCodeAt(i)];
+    const enc2 = lookup[clean.charCodeAt(i + 1)];
+    const enc3 = lookup[clean.charCodeAt(i + 2)];
+    const enc4 = lookup[clean.charCodeAt(i + 3)];
+
+    bytes[p++] = (enc1 << 2) | (enc2 >> 4);
+    if (enc3 !== 255 && clean[i + 2] !== '=') {
+      bytes[p++] = ((enc2 & 15) << 4) | (enc3 >> 2);
+    }
+    if (enc4 !== 255 && clean[i + 3] !== '=') {
+      bytes[p++] = ((enc3 & 3) << 6) | enc4;
+    }
+  }
+  return bytes;
+}
+
 export async function saveNote(
   note: Partial<Note> & { user_id: string; title: string; content: NoteBlock[] },
   client: SupabaseClient = supabase
@@ -371,6 +547,13 @@ export async function uploadNoteImageAttachment(
   contentType = 'image/png',
   client: SupabaseClient = supabase
 ): Promise<{ publicUrl: string; storagePath: string; filename: string }> {
+  if (fileBody instanceof Uint8Array && fileBody.byteLength === 0) {
+    throw new Error('File gambar kosong atau gagal dibaca.');
+  }
+  if (fileBody instanceof ArrayBuffer && fileBody.byteLength === 0) {
+    throw new Error('File gambar kosong atau gagal dibaca.');
+  }
+
   const cleanName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
   const storagePath = `${userId}/${noteId}/${Date.now()}_${cleanName}`;
 

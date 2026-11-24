@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Image,
   Modal,
   Pressable,
   ScrollView,
@@ -12,9 +13,13 @@ import { useTheme } from '../context/ThemeContext';
 import {
   filterAndSplitNotes,
   formatRelativeTime,
+  getNotePrimaryBadge,
   summarizeNoteCard,
 } from '../services/notesService';
-import { resolveNoteCardBackground } from '../theme/theme';
+import {
+  resolveBadgeColors,
+  resolveNoteCardBackground,
+} from '../theme/theme';
 import { Category, LayoutMode, Note } from '../types/models';
 
 interface HomeNotesScreenProps {
@@ -25,6 +30,11 @@ interface HomeNotesScreenProps {
   onSelectNote: (note: Note) => void;
   onCreateNote: () => void;
   onTogglePinNote: (note: Note) => void;
+  onMoveNote: (
+    noteId: string,
+    section: 'pinned' | 'others',
+    direction: 'prev' | 'next'
+  ) => void;
   onCreateCategory: (name: string) => Promise<void>;
   onNavigateTab: (tab: 'notes' | 'compose' | 'trash' | 'profile') => void;
   userInitials?: string;
@@ -38,6 +48,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
   onSelectNote,
   onCreateNote,
   onTogglePinNote,
+  onMoveNote,
   onCreateCategory,
   onNavigateTab,
   userInitials = 'CI',
@@ -45,6 +56,8 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
   const { theme, mode } = useTheme();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('Semua');
+  const [reorderMode, setReorderMode] = useState(false);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [categoryModalVisible, setCategoryModalVisible] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
 
@@ -77,10 +90,17 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
     setCategoryModalVisible(false);
   };
 
-  const renderNoteCard = (note: Note) => {
+  const renderNoteCard = (
+    note: Note,
+    section: 'pinned' | 'others',
+    index: number,
+    totalInSection: number
+  ) => {
     const summary = summarizeNoteCard(note);
     const cardBg = resolveNoteCardBackground(note.color_tint, mode);
-    const categoryLabel = note.category_name || note.labels[0] || 'Umum';
+    const badge = getNotePrimaryBadge(note);
+    const badgeColors = resolveBadgeColors(badge.variant, mode);
+    const hasFailedImg = Boolean(failedImages[note.id]);
 
     return (
       <Pressable
@@ -91,10 +111,45 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
           layoutMode === 'grid' ? styles.noteCardGrid : styles.noteCardList,
           {
             backgroundColor: cardBg,
-            borderColor: theme.colors.border,
+            borderColor: reorderMode ? theme.colors.primary : theme.colors.border,
           },
         ]}
       >
+        {/* Reorder Controls when Reorder Mode is active */}
+        {reorderMode ? (
+          <View
+            style={[
+              styles.cardReorderBar,
+              { backgroundColor: theme.colors.surfaceMuted },
+            ]}
+          >
+            <Pressable
+              onPress={() => onMoveNote(note.id, section, 'prev')}
+              disabled={index === 0}
+              style={{ opacity: index === 0 ? 0.35 : 1, paddingHorizontal: 6 }}
+            >
+              <Text style={{ color: theme.colors.primaryDeep, fontWeight: '800' }}>
+                {layoutMode === 'grid' ? '←' : '↑'}
+              </Text>
+            </Pressable>
+            <Text style={{ fontSize: 10, color: theme.colors.textMuted }}>
+              Pindah
+            </Text>
+            <Pressable
+              onPress={() => onMoveNote(note.id, section, 'next')}
+              disabled={index === totalInSection - 1}
+              style={{
+                opacity: index === totalInSection - 1 ? 0.35 : 1,
+                paddingHorizontal: 6,
+              }}
+            >
+              <Text style={{ color: theme.colors.primaryDeep, fontWeight: '800' }}>
+                {layoutMode === 'grid' ? '→' : '↓'}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         {/* Card Header: Title + Pin */}
         <View style={styles.cardHeaderRow}>
           <Text
@@ -121,24 +176,40 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
           </Pressable>
         </View>
 
-        {/* Category Badge */}
+        {/* Bootstrap Colored Category Badge */}
         <View style={styles.categoryBadgeRow}>
           <View
             style={[
               styles.categoryBadge,
-              { backgroundColor: theme.colors.primaryHighlight },
+              {
+                backgroundColor: badgeColors.background,
+                borderColor: badgeColors.border,
+                borderWidth: 1,
+              },
             ]}
           >
             <Text
               style={[
                 styles.categoryBadgeText,
-                { color: theme.colors.primaryDeep },
+                { color: badgeColors.text },
               ]}
             >
-              {categoryLabel}
+              {badge.name}
             </Text>
           </View>
         </View>
+
+        {/* Image Thumbnail Preview if available */}
+        {summary.firstImage && !hasFailedImg ? (
+          <Image
+            source={{ uri: summary.firstImage.url }}
+            style={styles.cardThumbnail}
+            resizeMode="cover"
+            onError={() =>
+              setFailedImages((prev) => ({ ...prev, [note.id]: true }))
+            }
+          />
+        ) : null}
 
         {/* Dynamic Body Preview: Checklist / Bullets / Snippet */}
         <View style={styles.cardPreviewArea}>
@@ -231,6 +302,27 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
           HOME<Text style={{ color: theme.colors.primary }}>NOTES</Text>
         </Text>
         <View style={styles.topBarActions}>
+          <Pressable
+            onPress={() => setReorderMode((prev) => !prev)}
+            style={[
+              styles.reorderTopBtn,
+              {
+                backgroundColor: reorderMode
+                  ? theme.colors.primary
+                  : theme.colors.surfaceMuted,
+              },
+            ]}
+          >
+            <Text
+              style={{
+                fontSize: 11,
+                fontWeight: '700',
+                color: reorderMode ? '#FFFFFF' : theme.colors.primaryDeep,
+              }}
+            >
+              {reorderMode ? '✓ Selesai' : '⇅ Urutkan'}
+            </Text>
+          </Pressable>
           <Pressable
             onPress={() => onNavigateTab('profile')}
             style={[
@@ -397,7 +489,9 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                 layoutMode === 'grid' ? styles.gridWrap : styles.listWrap
               }
             >
-              {pinned.map(renderNoteCard)}
+              {pinned.map((note, idx) =>
+                renderNoteCard(note, 'pinned', idx, pinned.length)
+              )}
             </View>
           </View>
         ) : null}
@@ -462,7 +556,9 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                 layoutMode === 'grid' ? styles.gridWrap : styles.listWrap
               }
             >
-              {others.map(renderNoteCard)}
+              {others.map((note, idx) =>
+                renderNoteCard(note, 'others', idx, others.length)
+              )}
             </View>
           )}
         </View>
@@ -610,7 +706,12 @@ const styles = StyleSheet.create({
   topBarActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
+  },
+  reorderTopBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
   },
   avatarCircle: {
     width: 34,
@@ -724,6 +825,15 @@ const styles = StyleSheet.create({
   noteCardList: {
     width: '100%',
   },
+  cardReorderBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderRadius: 8,
+    paddingVertical: 4,
+    paddingHorizontal: 6,
+    marginBottom: 8,
+  },
   cardHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -742,7 +852,7 @@ const styles = StyleSheet.create({
   },
   categoryBadgeRow: {
     flexDirection: 'row',
-    marginBottom: 10,
+    marginBottom: 8,
   },
   categoryBadge: {
     paddingHorizontal: 8,
@@ -753,8 +863,14 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
   },
+  cardThumbnail: {
+    width: '100%',
+    height: 76,
+    borderRadius: 10,
+    marginBottom: 8,
+  },
   cardPreviewArea: {
-    minHeight: 54,
+    minHeight: 48,
     marginBottom: 10,
     gap: 5,
   },

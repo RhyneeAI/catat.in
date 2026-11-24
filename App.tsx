@@ -10,15 +10,20 @@ import { ProfileScreen } from './src/screens/ProfileScreen';
 import { TrashScreen } from './src/screens/TrashScreen';
 import { fetchUserProfile, signOutUser } from './src/services/authService';
 import {
+  applyCustomNoteOrder,
   createCategory,
   emptyUserTrash,
   fetchActiveNotes,
   fetchCategories,
   fetchTrashNotes,
+  filterAndSplitNotes,
+  loadPersistedNoteOrder,
+  moveNoteInOrder,
   moveNoteToTrash,
   permanentlyDeleteNote,
   restoreNoteFromTrash,
   saveNote,
+  savePersistedNoteOrder,
   togglePinNote,
 } from './src/services/notesService';
 import { getInitials } from './src/services/profileService';
@@ -40,15 +45,16 @@ const MainShell: React.FC = () => {
 
   const refreshData = useCallback(async (uid: string, email?: string) => {
     try {
-      const [prof, cats, notes, trash] = await Promise.all([
+      const [prof, cats, notes, trash, orderIds] = await Promise.all([
         fetchUserProfile(uid, email),
         fetchCategories(uid),
         fetchActiveNotes(uid),
         fetchTrashNotes(uid),
+        loadPersistedNoteOrder(uid),
       ]);
       setProfile(prof);
       setCategories(cats);
-      setActiveNotes(notes);
+      setActiveNotes(applyCustomNoteOrder(notes, orderIds));
       setTrashNotes(trash);
     } catch {
       // Handled gracefully if offline
@@ -208,6 +214,23 @@ const MainShell: React.FC = () => {
           onTogglePinNote={async (note) => {
             await togglePinNote(note.id, !note.is_pinned);
             await refreshData(userId, profile?.email);
+          }}
+          onMoveNote={async (noteId, section, direction) => {
+            const { pinned, others } = filterAndSplitNotes(activeNotes);
+            const nextPinned =
+              section === 'pinned'
+                ? moveNoteInOrder(pinned, noteId, direction)
+                : pinned;
+            const nextOthers =
+              section === 'others'
+                ? moveNoteInOrder(others, noteId, direction)
+                : others;
+            const reordered = [...nextPinned, ...nextOthers];
+            setActiveNotes(reordered);
+            await savePersistedNoteOrder(
+              userId,
+              reordered.map((n) => n.id)
+            );
           }}
           onCreateCategory={async (name) => {
             await createCategory(userId, name);

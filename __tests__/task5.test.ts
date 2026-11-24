@@ -2,7 +2,10 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import {
   addBlockToNote,
   calculateWordCount,
+  decodeBase64ToUint8Array,
   getChecklistProgress,
+  moveBlockByDirection,
+  moveBlockInNote,
   removeBlockFromNote,
   saveNote,
   toggleChecklistItemInBlocks,
@@ -10,7 +13,7 @@ import {
 } from '../src/services/notesService';
 import { ChecklistBlock, NoteBlock } from '../src/types/models';
 
-describe('Task 5: Note Editor, Rich JSON Blocks & Image Attachment Upload', () => {
+describe('Task 5: Note Editor, Rich JSON Blocks, Free Reordering & Base64 Image Upload', () => {
   const initialBlocks: NoteBlock[] = [
     {
       id: 'b-lead',
@@ -51,6 +54,24 @@ describe('Task 5: Note Editor, Rich JSON Blocks & Image Attachment Upload', () =
       total: 3,
       label: '2 / 3 Selesai',
     });
+  });
+
+  test('moves sections freely up, down, or to any target index', () => {
+    const movedDown = moveBlockByDirection(initialBlocks, 'b-lead', 'down');
+    expect(movedDown.map((b) => b.id)).toEqual(['b-callout', 'b-lead', 'b-check']);
+
+    const movedToTop = moveBlockInNote(initialBlocks, 2, 0);
+    expect(movedToTop.map((b) => b.id)).toEqual(['b-check', 'b-lead', 'b-callout']);
+
+    // Out-of-bounds moves are safely ignored
+    expect(moveBlockByDirection(initialBlocks, 'b-lead', 'up')).toEqual(initialBlocks);
+  });
+
+  test('decodes base64 image payload cleanly and rejects empty image bytes', () => {
+    const bytes = decodeBase64ToUint8Array('iVBORw0K'); // PNG header bytes
+    expect(bytes.byteLength).toBe(6);
+    expect(bytes[0]).toBe(137);
+    expect(bytes[1]).toBe(80);
   });
 
   test('adds, removes, and counts words across title and all JSON blocks', () => {
@@ -95,12 +116,16 @@ describe('Task 5: Note Editor, Rich JSON Blocks & Image Attachment Upload', () =
       },
     } as unknown as SupabaseClient;
 
+    await expect(
+      uploadNoteImageAttachment('u1', 'note-88', 'empty.png', new Uint8Array(0), 'image/png', mockClient)
+    ).rejects.toThrow('File gambar kosong');
+
     const saved = await saveNote(
       {
         user_id: 'u1',
         title: 'Rencana Skripsi & Seminar',
         content: initialBlocks,
-        labels: ['Kuliah'],
+        labels: ['Kuliah::warning'],
         is_pinned: true,
       },
       mockClient

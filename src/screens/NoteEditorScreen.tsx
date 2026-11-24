@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image,
   Modal,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,14 +15,26 @@ import { useTheme } from '../context/ThemeContext';
 import {
   addBlockToNote,
   calculateWordCount,
+  decodeBase64ToUint8Array,
+  formatLabelBadge,
   getChecklistProgress,
+  moveBlockByDirection,
+  parseLabelBadge,
   removeBlockFromNote,
   toggleChecklistItemInBlocks,
   updateBlockInNote,
   uploadNoteImageAttachment,
 } from '../services/notesService';
-import { NOTE_COLOR_TINTS, resolveNoteCardBackground } from '../theme/theme';
 import {
+  BADGE_PALETTES,
+  BADGE_VARIANT_ORDER,
+  cycleBadgeVariant,
+  NOTE_COLOR_TINTS,
+  resolveBadgeColors,
+  resolveNoteCardBackground,
+} from '../theme/theme';
+import {
+  BadgeVariant,
   Category,
   ChecklistBlock,
   Note,
@@ -37,6 +50,151 @@ interface NoteEditorScreenProps {
   onSaveNote: (updated: Note) => Promise<void>;
   onMoveToTrash: (noteId: string) => Promise<void>;
 }
+
+const BLOCK_TYPE_LABELS: Record<NoteBlock['type'], string> = {
+  lead: 'Fokus Card',
+  callout: 'Callout',
+  checklist: 'Checklist',
+  image: 'Gambar',
+  heading: 'Heading',
+  paragraph: 'Paragraf',
+  bullets: 'Bullet List',
+};
+
+interface ReorderableBlockWrapperProps {
+  block: NoteBlock;
+  index: number;
+  total: number;
+  reorderMode: boolean;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+  onRemove: () => void;
+  onEnterReorderMode: () => void;
+  children: React.ReactNode;
+}
+
+const ReorderableBlockWrapper: React.FC<ReorderableBlockWrapperProps> = ({
+  block,
+  index,
+  total,
+  reorderMode,
+  onMoveUp,
+  onMoveDown,
+  onRemove,
+  onEnterReorderMode,
+  children,
+}) => {
+  const { theme } = useTheme();
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const latestCallbacks = useRef({ onMoveUp, onMoveDown, index, total });
+  latestCallbacks.current = { onMoveUp, onMoveDown, index, total };
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: (_, gesture) => Math.abs(gesture.dy) > 6,
+      onPanResponderMove: (_, gesture) => {
+        setDragOffsetY(gesture.dy);
+      },
+      onPanResponderRelease: (_, gesture) => {
+        if (gesture.dy < -42 && latestCallbacks.current.index > 0) {
+          latestCallbacks.current.onMoveUp();
+        } else if (
+          gesture.dy > 42 &&
+          latestCallbacks.current.index < latestCallbacks.current.total - 1
+        ) {
+          latestCallbacks.current.onMoveDown();
+        }
+        setDragOffsetY(0);
+      },
+      onPanResponderTerminate: () => setDragOffsetY(0),
+    })
+  ).current;
+
+  return (
+    <View
+      style={[
+        reorderMode && {
+          borderWidth: 1.5,
+          borderStyle: 'dashed',
+          borderColor: theme.colors.primary,
+          borderRadius: 16,
+          padding: 8,
+          marginBottom: 12,
+          transform: [{ translateY: dragOffsetY }],
+          zIndex: dragOffsetY !== 0 ? 10 : 1,
+        },
+      ]}
+    >
+      {reorderMode ? (
+        <View
+          style={[
+            styles.blockReorderHeader,
+            { backgroundColor: theme.colors.surfaceMuted },
+          ]}
+        >
+          <View {...panResponder.panHandlers} style={styles.dragHandleArea}>
+            <Text style={[styles.dragHandleIcon, { color: theme.colors.primaryDeep }]}>
+              ⠿ {BLOCK_TYPE_LABELS[block.type]} (Geser / ↑↓)
+            </Text>
+          </View>
+          <View style={styles.reorderActions}>
+            <Pressable
+              onPress={onMoveUp}
+              disabled={index === 0}
+              style={[
+                styles.reorderBtn,
+                {
+                  backgroundColor: theme.colors.surface,
+                  opacity: index === 0 ? 0.35 : 1,
+                },
+              ]}
+            >
+              <Text style={{ color: theme.colors.primaryDeep, fontWeight: '800' }}>
+                ↑
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={onMoveDown}
+              disabled={index === total - 1}
+              style={[
+                styles.reorderBtn,
+                {
+                  backgroundColor: theme.colors.surface,
+                  opacity: index === total - 1 ? 0.35 : 1,
+                },
+              ]}
+            >
+              <Text style={{ color: theme.colors.primaryDeep, fontWeight: '800' }}>
+                ↓
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={onRemove}
+              style={[
+                styles.reorderBtn,
+                { backgroundColor: theme.colors.dangerSurface },
+              ]}
+            >
+              <Text style={{ color: theme.colors.danger, fontWeight: '800' }}>
+                ✕
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : (
+        <Pressable onLongPress={onEnterReorderMode} delayLongPress={350}>
+          <View style={styles.subtleDragHintRow}>
+            <Text style={{ fontSize: 10, color: theme.colors.textMuted }}>
+              ⠿ {BLOCK_TYPE_LABELS[block.type]}
+            </Text>
+          </View>
+        </Pressable>
+      )}
+      {children}
+    </View>
+  );
+};
 
 export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
   note,
@@ -58,9 +216,15 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
     note.color_tint || '#FFFFFF'
   );
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving'>('saved');
+  const [reorderMode, setReorderMode] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   const [tintPickerVisible, setTintPickerVisible] = useState(false);
   const [labelModalVisible, setLabelModalVisible] = useState(false);
   const [newLabelInput, setNewLabelInput] = useState('');
+  const [selectedBadgeVariant, setSelectedBadgeVariant] =
+    useState<BadgeVariant>('primary');
   const [activeFormatting, setActiveFormatting] = useState<{
     bold: boolean;
     italic: boolean;
@@ -173,30 +337,40 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
   };
 
   const handlePickAndUploadImage = async () => {
+    setUploadError(null);
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
+      setUploadError('Izin galeri diperlukan untuk mengunggah gambar.');
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       quality: 0.85,
+      base64: true,
     });
     if (result.canceled || !result.assets?.[0]) {
       return;
     }
     const asset = result.assets[0];
-    const fileName = asset.fileName || `Attachment_${Date.now()}.png`;
+    const ext = asset.mimeType?.split('/')[1] || 'jpg';
+    const fileName = asset.fileName || `Attachment_${Date.now()}.${ext}`;
 
     try {
       setSaveStatus('saving');
-      const response = await fetch(asset.uri);
-      const arrayBuffer = await response.arrayBuffer();
+      let fileBody: Uint8Array | ArrayBuffer;
+      if (asset.base64) {
+        fileBody = decodeBase64ToUint8Array(asset.base64);
+      } else {
+        const response = await fetch(asset.uri);
+        fileBody = await response.arrayBuffer();
+      }
+
       const uploaded = await uploadNoteImageAttachment(
         userId,
         note.id,
         fileName,
-        arrayBuffer,
-        asset.mimeType || 'image/png'
+        fileBody,
+        asset.mimeType || 'image/jpeg'
       );
       const imgBlock: NoteBlock = {
         id: `img-${Date.now()}`,
@@ -207,19 +381,38 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
         storagePath: uploaded.storagePath,
       };
       pushBlocksWithHistory(addBlockToNote(blocks, imgBlock));
-    } catch {
-      // Fallback to local URI if offline during preview
-      const imgBlock: NoteBlock = {
-        id: `img-${Date.now()}`,
-        type: 'image',
-        label: 'Lampiran Gambar',
-        url: asset.uri,
-        filename: fileName,
-      };
-      pushBlocksWithHistory(addBlockToNote(blocks, imgBlock));
+    } catch (err: unknown) {
+      setUploadError(
+        err instanceof Error
+          ? `Gagal upload gambar ke cloud: ${err.message}`
+          : 'Gagal mengunggah gambar ke Supabase Storage.'
+      );
     } finally {
       setSaveStatus('saved');
     }
+  };
+
+  const handleCycleBadgeColor = (rawLabel: string) => {
+    const parsed = parseLabelBadge(rawLabel);
+    const nextVariant = cycleBadgeVariant(parsed.variant);
+    const nextEncoded = formatLabelBadge(parsed.name, nextVariant);
+    setLabels((prev) =>
+      prev.map((item) => (item === rawLabel ? nextEncoded : item))
+    );
+  };
+
+  const handleUpsertBadge = (name: string, variant: BadgeVariant) => {
+    const cleanName = name.trim();
+    if (!cleanName) {
+      return;
+    }
+    const encoded = formatLabelBadge(cleanName, variant);
+    setLabels((prev) => {
+      const filtered = prev.filter(
+        (item) => parseLabelBadge(item).name.toLowerCase() !== cleanName.toLowerCase()
+      );
+      return [...filtered, encoded];
+    });
   };
 
   const handleUndo = () => {
@@ -300,6 +493,28 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
 
         <View style={styles.quickActionsRow}>
           <Pressable
+            onPress={() => setReorderMode((prev) => !prev)}
+            style={[
+              styles.reorderTogglePill,
+              {
+                backgroundColor: reorderMode
+                  ? theme.colors.primary
+                  : theme.colors.surfaceMuted,
+              },
+            ]}
+          >
+            <Text
+              style={{
+                fontSize: 11,
+                fontWeight: '700',
+                color: reorderMode ? '#FFFFFF' : theme.colors.primaryDeep,
+              }}
+            >
+              {reorderMode ? '✓ Selesai' : '⇅ Atur Blok'}
+            </Text>
+          </Pressable>
+
+          <Pressable
             onPress={() => setIsPinned((prev) => !prev)}
             style={[
               styles.quickActionBtn,
@@ -337,41 +552,51 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
         </View>
       </View>
 
-      {/* Context Chips & Word Count Row matching Figma 82:26 */}
+      {/* Context Chips (Bootstrap Switchable Badges) & Word Count Row */}
       <View style={styles.contextChipsRow}>
         <View style={styles.leftChipsWrap}>
-          {labels.map((lbl) => (
-            <View
-              key={lbl}
-              style={[
-                styles.activeCategoryChip,
-                { backgroundColor: theme.colors.primaryHighlight },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.activeCategoryText,
-                  { color: theme.colors.primaryDeep },
-                ]}
-              >
-                🎓 {lbl}
-              </Text>
+          {labels.map((lbl) => {
+            const parsed = parseLabelBadge(lbl);
+            const badgeStyle = resolveBadgeColors(parsed.variant, mode);
+            return (
               <Pressable
-                onPress={() =>
-                  setLabels((prev) => prev.filter((item) => item !== lbl))
-                }
+                key={lbl}
+                onPress={() => handleCycleBadgeColor(lbl)}
+                style={[
+                  styles.activeCategoryChip,
+                  {
+                    backgroundColor: badgeStyle.background,
+                    borderColor: badgeStyle.border,
+                    borderWidth: 1,
+                  },
+                ]}
               >
                 <Text
                   style={[
-                    styles.removeChipBtn,
-                    { color: theme.colors.primaryDeep },
+                    styles.activeCategoryText,
+                    { color: badgeStyle.text },
                   ]}
                 >
-                  ×
+                  🏷 {parsed.name}
                 </Text>
+                <Pressable
+                  onPress={() =>
+                    setLabels((prev) => prev.filter((item) => item !== lbl))
+                  }
+                  hitSlop={6}
+                >
+                  <Text
+                    style={[
+                      styles.removeChipBtn,
+                      { color: badgeStyle.text },
+                    ]}
+                  >
+                    ×
+                  </Text>
+                </Pressable>
               </Pressable>
-            </View>
-          ))}
+            );
+          })}
 
           <Pressable
             onPress={() => setLabelModalVisible(true)}
@@ -396,6 +621,26 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
         </Text>
       </View>
 
+      <Text style={[styles.badgeHintText, { color: theme.colors.textMuted }]}>
+        Ketuk badge label untuk ganti warna • Tekan tahan blok atau tap &quot;Atur Blok&quot; untuk pindah posisi
+      </Text>
+
+      {uploadError ? (
+        <View
+          style={[
+            styles.uploadErrorBanner,
+            { backgroundColor: theme.colors.dangerSurface },
+          ]}
+        >
+          <Text style={[styles.uploadErrorText, { color: theme.colors.danger }]}>
+            ⚠ {uploadError}
+          </Text>
+          <Pressable onPress={() => setUploadError(null)}>
+            <Text style={{ color: theme.colors.danger, fontWeight: '800' }}>✕</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       {/* Main Scrollable Canvas */}
       <ScrollView
         contentContainerStyle={styles.canvasScroll}
@@ -411,12 +656,13 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
           style={[styles.noteTitleInput, { color: theme.colors.textPrimary }]}
         />
 
-        {/* Render Rich JSON Blocks */}
-        {blocks.map((block) => {
+        {/* Render Rich JSON Blocks with Free-Move Section Wrapper */}
+        {blocks.map((block, index) => {
+          let innerContent: React.ReactNode;
+
           if (block.type === 'lead') {
-            return (
+            innerContent = (
               <View
-                key={block.id}
                 style={[
                   styles.leadCard,
                   {
@@ -441,13 +687,6 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                       { color: theme.colors.primaryDeep },
                     ]}
                   />
-                  <Pressable
-                    onPress={() =>
-                      pushBlocksWithHistory(removeBlockFromNote(blocks, block.id))
-                    }
-                  >
-                    <Text style={{ color: theme.colors.textMuted }}>×</Text>
-                  </Pressable>
                 </View>
                 <TextInput
                   value={block.content}
@@ -466,12 +705,9 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                 />
               </View>
             );
-          }
-
-          if (block.type === 'callout') {
-            return (
+          } else if (block.type === 'callout') {
+            innerContent = (
               <View
-                key={block.id}
                 style={[
                   styles.calloutCard,
                   { backgroundColor: theme.colors.calloutBackground },
@@ -518,12 +754,10 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                 </View>
               </View>
             );
-          }
-
-          if (block.type === 'checklist') {
+          } else if (block.type === 'checklist') {
             const progress = getChecklistProgress(block as ChecklistBlock);
-            return (
-              <View key={block.id} style={styles.checklistSection}>
+            innerContent = (
+              <View style={styles.checklistSection}>
                 <View style={styles.checklistHeaderRow}>
                   <TextInput
                     value={block.title || 'Milestone Progress'}
@@ -623,11 +857,10 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                 </Pressable>
               </View>
             );
-          }
-
-          if (block.type === 'image') {
-            return (
-              <View key={block.id} style={styles.imageSection}>
+          } else if (block.type === 'image') {
+            const hasLoadError = Boolean(failedImages[block.id]);
+            innerContent = (
+              <View style={styles.imageSection}>
                 <View style={styles.imageHeaderRow}>
                   <Text
                     style={[
@@ -635,45 +868,93 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                       { color: theme.colors.textMuted },
                     ]}
                   >
-                    {block.label || 'Lampiran Mindmap'}
+                    {block.label || 'Lampiran Gambar'}
                   </Text>
-                  <Pressable
-                    onPress={() =>
-                      pushBlocksWithHistory(removeBlockFromNote(blocks, block.id))
-                    }
-                  >
-                    <Text
-                      style={{
-                        fontSize: 11,
-                        fontWeight: '700',
-                        color: theme.colors.primaryDeep,
-                      }}
+                  <View style={{ flexDirection: 'row', gap: 12 }}>
+                    <Pressable onPress={() => setPreviewImageUrl(block.url)}>
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: '700',
+                          color: theme.colors.primaryDeep,
+                        }}
+                      >
+                        ↗ Buka Penuh
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() =>
+                        pushBlocksWithHistory(
+                          removeBlockFromNote(blocks, block.id)
+                        )
+                      }
                     >
-                      ↗ Buka Penuh / Hapus
-                    </Text>
-                  </Pressable>
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: '700',
+                          color: theme.colors.danger,
+                        }}
+                      >
+                        Hapus
+                      </Text>
+                    </Pressable>
+                  </View>
                 </View>
 
-                <View style={styles.imageCard}>
-                  <Image
-                    source={{ uri: block.url }}
-                    style={styles.attachmentImage}
-                    resizeMode="cover"
-                  />
+                <Pressable
+                  onPress={() => setPreviewImageUrl(block.url)}
+                  style={[
+                    styles.imageCard,
+                    { backgroundColor: theme.colors.surfaceMuted },
+                  ]}
+                >
+                  {hasLoadError ? (
+                    <View style={styles.imageFallbackBox}>
+                      <Text
+                        style={{
+                          color: theme.colors.danger,
+                          fontSize: 12,
+                          fontWeight: '700',
+                          marginBottom: 4,
+                        }}
+                      >
+                        Gambar gagal dimuat
+                      </Text>
+                      <Text
+                        style={{
+                          color: theme.colors.textMuted,
+                          fontSize: 11,
+                          textAlign: 'center',
+                        }}
+                      >
+                        {block.filename}
+                      </Text>
+                    </View>
+                  ) : (
+                    <Image
+                      source={{ uri: block.url }}
+                      style={styles.attachmentImage}
+                      resizeMode="cover"
+                      onError={() =>
+                        setFailedImages((prev) => ({
+                          ...prev,
+                          [block.id]: true,
+                        }))
+                      }
+                    />
+                  )}
                   <View style={styles.imageFilenameOverlay}>
                     <Text style={styles.imageFilenameText}>
                       🖼 {block.filename}
                     </Text>
                   </View>
-                </View>
+                </Pressable>
               </View>
             );
-          }
-
-          if (block.type === 'heading') {
-            return (
+          } else if (block.type === 'heading') {
+            innerContent = (
               <TextInput
-                key={block.id}
                 value={block.content}
                 onChangeText={(txt) =>
                   pushBlocksWithHistory(
@@ -690,36 +971,60 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                 ]}
               />
             );
+          } else {
+            const pBlock = block as ParagraphBlock;
+            innerContent = (
+              <TextInput
+                value={pBlock.content}
+                onChangeText={(txt) =>
+                  pushBlocksWithHistory(
+                    updateBlockInNote(blocks, block.id, (b) =>
+                      b.type === 'paragraph' ? { ...b, content: txt } : b
+                    )
+                  )
+                }
+                placeholder="Tulis paragraf catatan..."
+                placeholderTextColor={theme.colors.textMuted}
+                multiline
+                style={[
+                  styles.paragraphBlockInput,
+                  {
+                    color: theme.colors.textSecondary,
+                    fontWeight: pBlock.format?.bold ? '700' : '400',
+                    fontStyle: pBlock.format?.italic ? 'italic' : 'normal',
+                    textDecorationLine: pBlock.format?.underline
+                      ? 'underline'
+                      : 'none',
+                  },
+                ]}
+              />
+            );
           }
 
-          // Paragraph block
-          const pBlock = block as ParagraphBlock;
           return (
-            <TextInput
+            <ReorderableBlockWrapper
               key={block.id}
-              value={pBlock.content}
-              onChangeText={(txt) =>
+              block={block}
+              index={index}
+              total={blocks.length}
+              reorderMode={reorderMode}
+              onEnterReorderMode={() => setReorderMode(true)}
+              onMoveUp={() =>
                 pushBlocksWithHistory(
-                  updateBlockInNote(blocks, block.id, (b) =>
-                    b.type === 'paragraph' ? { ...b, content: txt } : b
-                  )
+                  moveBlockByDirection(blocks, block.id, 'up')
                 )
               }
-              placeholder="Tulis paragraf catatan..."
-              placeholderTextColor={theme.colors.textMuted}
-              multiline
-              style={[
-                styles.paragraphBlockInput,
-                {
-                  color: theme.colors.textSecondary,
-                  fontWeight: pBlock.format?.bold ? '700' : '400',
-                  fontStyle: pBlock.format?.italic ? 'italic' : 'normal',
-                  textDecorationLine: pBlock.format?.underline
-                    ? 'underline'
-                    : 'none',
-                },
-              ]}
-            />
+              onMoveDown={() =>
+                pushBlocksWithHistory(
+                  moveBlockByDirection(blocks, block.id, 'down')
+                )
+              }
+              onRemove={() =>
+                pushBlocksWithHistory(removeBlockFromNote(blocks, block.id))
+              }
+            >
+              {innerContent}
+            </ReorderableBlockWrapper>
           );
         })}
       </ScrollView>
@@ -843,6 +1148,32 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
         </Pressable>
       </View>
 
+      {/* Fullscreen Image Preview Modal */}
+      <Modal
+        visible={Boolean(previewImageUrl)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPreviewImageUrl(null)}
+      >
+        <View style={styles.fullscreenModalBackdrop}>
+          <Pressable
+            onPress={() => setPreviewImageUrl(null)}
+            style={styles.fullscreenCloseBtn}
+          >
+            <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 14 }}>
+              ✕ Tutup
+            </Text>
+          </Pressable>
+          {previewImageUrl ? (
+            <Image
+              source={{ uri: previewImageUrl }}
+              style={styles.fullscreenImage}
+              resizeMode="contain"
+            />
+          ) : null}
+        </View>
+      </Modal>
+
       {/* Background Color Tint Picker Modal */}
       <Modal
         visible={tintPickerVisible}
@@ -901,7 +1232,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
         </View>
       </Modal>
 
-      {/* Add Label / Category Modal */}
+      {/* Add Label / Category Modal with Bootstrap Badge Color Switcher */}
       <Modal
         visible={labelModalVisible}
         transparent
@@ -921,35 +1252,90 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
             <Text
               style={[styles.modalTitle, { color: theme.colors.textPrimary }]}
             >
-              Tambah Label / Kategori
+              Label &amp; Warna Badge
+            </Text>
+
+            <Text
+              style={[
+                styles.modalSubLabel,
+                { color: theme.colors.textSecondary },
+              ]}
+            >
+              Pilih Warna Badge (Bootstrap)
+            </Text>
+            <View style={styles.variantPickerRow}>
+              {BADGE_VARIANT_ORDER.map((variant) => {
+                const palette = resolveBadgeColors(variant, mode);
+                const selected = selectedBadgeVariant === variant;
+                return (
+                  <Pressable
+                    key={variant}
+                    onPress={() => setSelectedBadgeVariant(variant)}
+                    style={[
+                      styles.variantOptionChip,
+                      {
+                        backgroundColor: palette.background,
+                        borderColor: selected
+                          ? theme.colors.textPrimary
+                          : palette.border,
+                        borderWidth: selected ? 2 : 1,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        fontWeight: '700',
+                        color: palette.text,
+                      }}
+                    >
+                      {BADGE_PALETTES[variant].label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text
+              style={[
+                styles.modalSubLabel,
+                { color: theme.colors.textSecondary },
+              ]}
+            >
+              Pilih Kategori Cepat
             </Text>
             <View style={styles.presetCategoryRow}>
-              {categories.map((cat) => (
-                <Pressable
-                  key={cat.id}
-                  onPress={() => {
-                    setCategoryId(cat.id);
-                    if (!labels.includes(cat.name)) {
-                      setLabels([...labels, cat.name]);
-                    }
-                    setLabelModalVisible(false);
-                  }}
-                  style={[
-                    styles.presetCatChip,
-                    { backgroundColor: theme.colors.primaryHighlight },
-                  ]}
-                >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: '700',
-                      color: theme.colors.primaryDeep,
+              {categories.map((cat) => {
+                const palette = resolveBadgeColors(selectedBadgeVariant, mode);
+                return (
+                  <Pressable
+                    key={cat.id}
+                    onPress={() => {
+                      setCategoryId(cat.id);
+                      handleUpsertBadge(cat.name, selectedBadgeVariant);
+                      setLabelModalVisible(false);
                     }}
+                    style={[
+                      styles.presetCatChip,
+                      {
+                        backgroundColor: palette.background,
+                        borderColor: palette.border,
+                        borderWidth: 1,
+                      },
+                    ]}
                   >
-                    {cat.name}
-                  </Text>
-                </Pressable>
-              ))}
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: '700',
+                        color: palette.text,
+                      }}
+                    >
+                      {cat.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
             <TextInput
               value={newLabelInput}
@@ -976,12 +1362,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
               </Pressable>
               <Pressable
                 onPress={() => {
-                  if (
-                    newLabelInput.trim() &&
-                    !labels.includes(newLabelInput.trim())
-                  ) {
-                    setLabels([...labels, newLabelInput.trim()]);
-                  }
+                  handleUpsertBadge(newLabelInput, selectedBadgeVariant);
                   setNewLabelInput('');
                   setLabelModalVisible(false);
                 }}
@@ -1054,7 +1435,13 @@ const styles = StyleSheet.create({
   },
   quickActionsRow: {
     flexDirection: 'row',
-    gap: 8,
+    alignItems: 'center',
+    gap: 6,
+  },
+  reorderTogglePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 14,
   },
   quickActionBtn: {
     width: 34,
@@ -1068,13 +1455,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    marginBottom: 8,
+    marginBottom: 4,
   },
   leftChipsWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: 6,
+    flex: 1,
   },
   activeCategoryChip: {
     flexDirection: 'row',
@@ -1103,6 +1491,28 @@ const styles = StyleSheet.create({
   },
   timestampMeta: {
     fontSize: 11,
+    marginLeft: 8,
+  },
+  badgeHintText: {
+    fontSize: 10,
+    paddingHorizontal: 16,
+    marginBottom: 6,
+  },
+  uploadErrorBanner: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginHorizontal: 16,
+    marginBottom: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  uploadErrorText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    flex: 1,
+    marginRight: 8,
   },
   canvasScroll: {
     paddingHorizontal: 16,
@@ -1114,11 +1524,42 @@ const styles = StyleSheet.create({
     marginVertical: 10,
     lineHeight: 28,
   },
+  blockReorderHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginBottom: 8,
+  },
+  dragHandleArea: {
+    flex: 1,
+    paddingVertical: 4,
+  },
+  dragHandleIcon: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  reorderActions: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  reorderBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  subtleDragHintRow: {
+    marginBottom: 2,
+  },
   leadCard: {
     borderRadius: 16,
     borderWidth: 1,
     padding: 16,
-    marginBottom: 16,
+    marginBottom: 14,
   },
   leadHeaderRow: {
     flexDirection: 'row',
@@ -1138,7 +1579,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     borderRadius: 16,
     padding: 14,
-    marginBottom: 16,
+    marginBottom: 14,
     gap: 12,
   },
   calloutIconBox: {
@@ -1162,7 +1603,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   checklistSection: {
-    marginBottom: 18,
+    marginBottom: 14,
   },
   checklistHeaderRow: {
     flexDirection: 'row',
@@ -1208,7 +1649,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   imageSection: {
-    marginBottom: 18,
+    marginBottom: 14,
   },
   imageHeaderRow: {
     flexDirection: 'row',
@@ -1223,12 +1664,18 @@ const styles = StyleSheet.create({
   imageCard: {
     borderRadius: 16,
     overflow: 'hidden',
-    height: 170,
-    backgroundColor: '#1E293B',
+    width: '100%',
+    height: 180,
   },
   attachmentImage: {
     width: '100%',
     height: '100%',
+  },
+  imageFallbackBox: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 16,
   },
   imageFilenameOverlay: {
     position: 'absolute',
@@ -1253,7 +1700,7 @@ const styles = StyleSheet.create({
   paragraphBlockInput: {
     fontSize: 13.5,
     lineHeight: 21,
-    marginBottom: 12,
+    marginBottom: 10,
   },
   bottomToolbar: {
     position: 'absolute',
@@ -1277,6 +1724,27 @@ const styles = StyleSheet.create({
   toolbarBtnText: {
     fontSize: 14,
   },
+  fullscreenModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.92)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
+  },
+  fullscreenCloseBtn: {
+    position: 'absolute',
+    top: 48,
+    right: 20,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 9999,
+    zIndex: 10,
+  },
+  fullscreenImage: {
+    width: '100%',
+    height: '80%',
+  },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(15,23,42,0.55)',
@@ -1292,6 +1760,22 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
     marginBottom: 12,
+  },
+  modalSubLabel: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    marginBottom: 8,
+  },
+  variantPickerRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 14,
+  },
+  variantOptionChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 9999,
   },
   tintGrid: {
     flexDirection: 'row',

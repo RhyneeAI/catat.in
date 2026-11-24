@@ -116,3 +116,16 @@ export interface Note {
 
 export type LayoutMode = 'grid' | 'list';
 export type ThemeMode = 'light' | 'dark';
+
+export type BadgeVariant =
+  | 'primary'
+  | 'secondary'
+  | 'warning'
+  | 'success'
+  | 'danger'
+  | 'info';
+
+export interface ParsedLabelBadge {
+  name: string;
+  variant: BadgeVariant;
+}

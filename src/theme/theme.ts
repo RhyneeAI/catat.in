@@ -1,5 +1,5 @@
 import { StorageAdapter, createAdaptiveStorage } from '../services/supabaseClient';
-import { ThemeMode } from '../types/models';
+import { BadgeVariant, ThemeMode } from '../types/models';
 
 export interface ThemeColors {
   background: string;
@@ -136,6 +136,75 @@ export const NOTE_COLOR_TINTS = [
 ];
 
 export const THEME_STORAGE_KEY = 'catatin_theme_mode';
+
+export interface BadgeColorPalette {
+  variant: BadgeVariant;
+  label: string;
+  light: { background: string; text: string; border: string };
+  dark: { background: string; text: string; border: string };
+}
+
+export const BADGE_VARIANT_ORDER: BadgeVariant[] = [
+  'primary',
+  'secondary',
+  'warning',
+  'success',
+  'danger',
+  'info',
+];
+
+export const BADGE_PALETTES: Record<BadgeVariant, BadgeColorPalette> = {
+  primary: {
+    variant: 'primary',
+    label: 'Primary',
+    light: { background: '#CFE2FF', text: '#084298', border: '#9EC5FE' },
+    dark: { background: '#1D4ED8', text: '#DBEAFE', border: '#3B82F6' },
+  },
+  secondary: {
+    variant: 'secondary',
+    label: 'Secondary',
+    light: { background: '#E2E3E5', text: '#41464B', border: '#C4C8CB' },
+    dark: { background: '#475569', text: '#F1F5F9', border: '#64748B' },
+  },
+  warning: {
+    variant: 'warning',
+    label: 'Warning',
+    light: { background: '#FFF3CD', text: '#664D03', border: '#FFE69C' },
+    dark: { background: '#854D0E', text: '#FEF08A', border: '#EAB308' },
+  },
+  success: {
+    variant: 'success',
+    label: 'Success',
+    light: { background: '#D1E7DD', text: '#0F5132', border: '#A3CFBB' },
+    dark: { background: '#166534', text: '#BBF7D0', border: '#22C55E' },
+  },
+  danger: {
+    variant: 'danger',
+    label: 'Danger',
+    light: { background: '#F8D7DA', text: '#842029', border: '#F1AEB5' },
+    dark: { background: '#991B1B', text: '#FECACA', border: '#EF4444' },
+  },
+  info: {
+    variant: 'info',
+    label: 'Info',
+    light: { background: '#CFF4FC', text: '#055160', border: '#9EEAF9' },
+    dark: { background: '#155E75', text: '#CFFAFE', border: '#06B6D4' },
+  },
+};
+
+export function resolveBadgeColors(
+  variant: BadgeVariant,
+  mode: ThemeMode
+): { background: string; text: string; border: string } {
+  const palette = BADGE_PALETTES[variant] ?? BADGE_PALETTES.primary;
+  return mode === 'dark' ? palette.dark : palette.light;
+}
+
+export function cycleBadgeVariant(current: BadgeVariant): BadgeVariant {
+  const idx = BADGE_VARIANT_ORDER.indexOf(current);
+  const nextIdx = (idx + 1) % BADGE_VARIANT_ORDER.length;
+  return BADGE_VARIANT_ORDER[nextIdx];
+}
 
 export function getTheme(mode: ThemeMode): AppTheme {
   return {
