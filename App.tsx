@@ -1,6 +1,17 @@
 import 'react-native-url-polyfill/auto';
 import React, { useCallback, useEffect, useState } from 'react';
-import { BackHandler, StatusBar, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  BackHandler,
+  Linking,
+  Modal,
+  Pressable,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import {
   Inter_400Regular,
   Inter_400Regular_Italic,
@@ -30,7 +41,12 @@ import { HomeNotesScreen } from './src/screens/HomeNotesScreen';
 import { NoteEditorScreen } from './src/screens/NoteEditorScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { TrashScreen } from './src/screens/TrashScreen';
-import { fetchUserProfile, signOutUser } from './src/services/authService';
+import {
+  fetchUserProfile,
+  handleAuthDeepLink,
+  signOutUser,
+  updateRecoveredPassword,
+} from './src/services/authService';
 import {
   applyCustomNoteOrder,
   batchMoveNotesToTrash,
@@ -51,11 +67,12 @@ import {
 } from './src/services/notesService';
 import { getInitials } from './src/services/profileService';
 import { supabase } from './src/services/supabaseClient';
+import { FONT_FAMILIES } from './src/theme/theme';
 import { Category, LayoutMode, Note, UserProfile } from './src/types/models';
 
 const MainShell: React.FC = () => {
   const { theme, mode } = useTheme();
-  const { language } = useLanguage();
+  const { language, t } = useLanguage();
   const [userId, setUserId] = useState<string | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [activeNotes, setActiveNotes] = useState<Note[]>([]);
@@ -64,6 +81,11 @@ const MainShell: React.FC = () => {
   const [layoutMode, setLayoutMode] = useState<LayoutMode>('grid');
   const [isLoadingData, setIsLoadingData] = useState<boolean>(false);
   const [navStack, setNavStack] = useState<NavRoute[]>([{ name: 'home' }]);
+  const [recoveryModalVisible, setRecoveryModalVisible] = useState(false);
+  const [recoveryPassword, setRecoveryPassword] = useState('');
+  const [recoveryConfirm, setRecoveryConfirm] = useState('');
+  const [recoverySaving, setRecoverySaving] = useState(false);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
 
   const push = useCallback((nextRoute: NavRoute) => {
     setNavStack((prev) => pushRoute(prev, nextRoute));
@@ -126,7 +148,10 @@ const MainShell: React.FC = () => {
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
+      (event, session) => {
+        if (event === 'PASSWORD_RECOVERY') {
+          setRecoveryModalVisible(true);
+        }
         if (session?.user) {
           setUserId(session.user.id);
           refreshData(session.user.id, session.user.email, true);
@@ -140,8 +165,26 @@ const MainShell: React.FC = () => {
       }
     );
 
+    const processUrl = async (incomingUrl?: string | null) => {
+      if (!incomingUrl) return;
+      try {
+        const res = await handleAuthDeepLink(incomingUrl);
+        if (res.isRecovery) {
+          setRecoveryModalVisible(true);
+        }
+      } catch {
+        // Ignore non-auth URLs
+      }
+    };
+
+    void Linking.getInitialURL().then(processUrl);
+    const linkSub = Linking.addEventListener('url', ({ url }) => {
+      void processUrl(url);
+    });
+
     return () => {
       listener.subscription.unsubscribe();
+      linkSub.remove();
     };
   }, [refreshData]);
 
@@ -355,6 +398,139 @@ const MainShell: React.FC = () => {
           );
         })}
       </View>
+
+      {/* Password Recovery Modal opened via Supabase email reset link */}
+      <Modal
+        visible={recoveryModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!recoverySaving) setRecoveryModalVisible(false);
+        }}
+      >
+        <View style={styles.recoveryBackdrop}>
+          <View
+            style={[
+              styles.recoveryCard,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.recoveryTitle,
+                { color: theme.colors.textPrimary },
+              ]}
+            >
+              {t.auth.resetTitle}
+            </Text>
+            <Text
+              style={[
+                styles.recoverySubtitle,
+                { color: theme.colors.textSecondary },
+              ]}
+            >
+              {t.auth.passwordRuleHint}
+            </Text>
+
+            {recoveryError ? (
+              <Text
+                style={[styles.recoveryError, { color: theme.colors.danger }]}
+              >
+                {recoveryError}
+              </Text>
+            ) : null}
+
+            <TextInput
+              value={recoveryPassword}
+              onChangeText={setRecoveryPassword}
+              placeholder={t.auth.newPasswordPlaceholder}
+              placeholderTextColor={theme.colors.textMuted}
+              secureTextEntry
+              style={[
+                styles.recoveryInput,
+                {
+                  backgroundColor: theme.colors.surfaceMuted,
+                  color: theme.colors.textPrimary,
+                },
+              ]}
+            />
+            <TextInput
+              value={recoveryConfirm}
+              onChangeText={setRecoveryConfirm}
+              placeholder={t.auth.confirmPasswordPlaceholder}
+              placeholderTextColor={theme.colors.textMuted}
+              secureTextEntry
+              style={[
+                styles.recoveryInput,
+                {
+                  backgroundColor: theme.colors.surfaceMuted,
+                  color: theme.colors.textPrimary,
+                },
+              ]}
+            />
+
+            <View style={styles.recoveryActions}>
+              <Pressable
+                onPress={() => {
+                  if (!recoverySaving) setRecoveryModalVisible(false);
+                }}
+                style={[
+                  styles.recoveryBtn,
+                  { backgroundColor: theme.colors.surfaceMuted },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.recoveryBtnText,
+                    { color: theme.colors.textSecondary },
+                  ]}
+                >
+                  {t.common.cancel}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={async () => {
+                  if (recoverySaving) return;
+                  setRecoverySaving(true);
+                  setRecoveryError(null);
+                  try {
+                    await updateRecoveredPassword(
+                      recoveryPassword,
+                      recoveryConfirm
+                    );
+                    setRecoveryPassword('');
+                    setRecoveryConfirm('');
+                    setRecoveryModalVisible(false);
+                  } catch (err: unknown) {
+                    setRecoveryError(
+                      err instanceof Error
+                        ? err.message
+                        : 'Failed to update password.'
+                    );
+                  } finally {
+                    setRecoverySaving(false);
+                  }
+                }}
+                style={[
+                  styles.recoveryBtn,
+                  { backgroundColor: theme.colors.primary },
+                ]}
+              >
+                {recoverySaving ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={[styles.recoveryBtnText, { color: '#FFFFFF' }]}>
+                    {t.auth.savePassword}
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -403,5 +579,56 @@ const styles = StyleSheet.create({
     right: 0,
     top: 0,
     bottom: 0,
+  },
+  recoveryBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.58)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  recoveryCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 20,
+  },
+  recoveryTitle: {
+    fontSize: 17,
+    fontFamily: FONT_FAMILIES.extrabold,
+    marginBottom: 4,
+  },
+  recoverySubtitle: {
+    fontSize: 12,
+    fontFamily: FONT_FAMILIES.regular,
+    marginBottom: 14,
+  },
+  recoveryError: {
+    fontSize: 12,
+    fontFamily: FONT_FAMILIES.semibold,
+    marginBottom: 10,
+  },
+  recoveryInput: {
+    height: 44,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    fontSize: 13,
+    fontFamily: FONT_FAMILIES.regular,
+    marginBottom: 10,
+  },
+  recoveryActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginTop: 6,
+  },
+  recoveryBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+    minWidth: 90,
+    alignItems: 'center',
+  },
+  recoveryBtnText: {
+    fontSize: 13,
+    fontFamily: FONT_FAMILIES.bold,
   },
 });

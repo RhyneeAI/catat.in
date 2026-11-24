@@ -17,6 +17,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import {
   AuthTabMode,
+  changePasswordWithCredentials,
   requestPasswordResetOtp,
   signInWithEmail,
   signInWithGoogleOAuth,
@@ -31,12 +32,14 @@ interface AuthScreenProps {
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
   const { theme } = useTheme();
-  const { t } = useLanguage();
+  const { language, setLanguage, t } = useLanguage();
   const [tab, setTab] = useState<AuthTabMode>('login');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -44,11 +47,24 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
 
   const [forgotModalVisible, setForgotModalVisible] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
-  const [otpSent, setOtpSent] = useState(false);
+  const [resetLinkSent, setResetLinkSent] = useState(false);
+  const [showResetOtp, setShowResetOtp] = useState(false);
   const [otpCode, setOtpCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [confirmResetPassword, setConfirmResetPassword] = useState('');
   const [resetLoading, setResetLoading] = useState(false);
   const [resetFeedback, setResetFeedback] = useState<string | null>(null);
+
+  const [changePwdExpanded, setChangePwdExpanded] = useState(false);
+  const [changeEmail, setChangeEmail] = useState('');
+  const [currentPasswordInput, setCurrentPasswordInput] = useState('');
+  const [changeNewPassword, setChangeNewPassword] = useState('');
+  const [changeConfirmPassword, setChangeConfirmPassword] = useState('');
+  const [changePwdLoading, setChangePwdLoading] = useState(false);
+  const [changePwdNotice, setChangePwdNotice] = useState<{
+    text: string;
+    isError?: boolean;
+  } | null>(null);
 
   const handleSubmit = async () => {
     setErrorMessage(null);
@@ -59,12 +75,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
         await signInWithEmail(email, password);
         onAuthenticated();
       } else {
-        const res = await signUpWithEmail(email, password, fullName);
+        const res = await signUpWithEmail(
+          email,
+          password,
+          fullName,
+          undefined,
+          confirmPassword
+        );
         if (res.session) {
           onAuthenticated();
         } else {
           setInfoMessage('Pendaftaran berhasil! Silakan masuk dengan akun Anda.');
           setTab('login');
+          setConfirmPassword('');
         }
       }
     } catch (err: unknown) {
@@ -98,13 +121,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
     }
   };
 
-  const handleSendResetOtp = async () => {
+  const handleSendResetLink = async () => {
     setResetFeedback(null);
     setResetLoading(true);
     try {
       await requestPasswordResetOtp(resetEmail || email);
-      setOtpSent(true);
-      setResetFeedback('Kode OTP pemulihan telah dikirim ke email Anda.');
+      setResetLinkSent(true);
+      setResetFeedback(t.auth.resetLinkSentDesc);
     } catch (err: unknown) {
       setResetFeedback(
         err instanceof Error ? err.message : 'Gagal mengirim email pemulihan.'
@@ -121,12 +144,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
       await verifyOtpAndUpdatePassword(
         resetEmail || email,
         otpCode,
-        newPassword
+        newPassword,
+        undefined,
+        confirmResetPassword
       );
       setForgotModalVisible(false);
-      setOtpSent(false);
+      setResetLinkSent(false);
+      setShowResetOtp(false);
       setOtpCode('');
       setNewPassword('');
+      setConfirmResetPassword('');
       setInfoMessage('Kata sandi berhasil diperbarui.');
       onAuthenticated();
     } catch (err: unknown) {
@@ -138,12 +165,91 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
     }
   };
 
+  const handleChangePassword = async () => {
+    if (changePwdLoading) return;
+    setChangePwdNotice(null);
+    setChangePwdLoading(true);
+    try {
+      const targetEmail = (changeEmail || email).trim();
+      await changePasswordWithCredentials(
+        targetEmail,
+        currentPasswordInput,
+        changeNewPassword,
+        changeConfirmPassword
+      );
+      setCurrentPasswordInput('');
+      setChangeNewPassword('');
+      setChangeConfirmPassword('');
+      setChangePwdExpanded(false);
+      setInfoMessage(t.auth.changePasswordSuccess);
+    } catch (err: unknown) {
+      setChangePwdNotice({
+        text: err instanceof Error ? err.message : 'Gagal mengubah password.',
+        isError: true,
+      });
+    } finally {
+      setChangePwdLoading(false);
+    }
+  };
+
   return (
     <ScrollView
       style={[styles.screen, { backgroundColor: theme.colors.background }]}
       contentContainerStyle={styles.contentContainer}
       keyboardShouldPersistTaps="handled"
     >
+      {/* Top Right EN / ID Language Switch */}
+      <View style={styles.topLangRow}>
+        <View
+          style={[
+            styles.topLangSwitch,
+            {
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+            },
+          ]}
+        >
+          <ScalePressable
+            onPress={() => setLanguage('id')}
+            style={[
+              styles.topLangBtn,
+              language === 'id' && { backgroundColor: theme.colors.primary },
+            ]}
+          >
+            <Text
+              style={[
+                styles.topLangText,
+                {
+                  color:
+                    language === 'id' ? '#FFFFFF' : theme.colors.textSecondary,
+                },
+              ]}
+            >
+              ID
+            </Text>
+          </ScalePressable>
+          <ScalePressable
+            onPress={() => setLanguage('en')}
+            style={[
+              styles.topLangBtn,
+              language === 'en' && { backgroundColor: theme.colors.primary },
+            ]}
+          >
+            <Text
+              style={[
+                styles.topLangText,
+                {
+                  color:
+                    language === 'en' ? '#FFFFFF' : theme.colors.textSecondary,
+                },
+              ]}
+            >
+              EN
+            </Text>
+          </ScalePressable>
+        </View>
+      </View>
+
       {/* Header Branding matching Figma 82:570 */}
       <Animated.View
         entering={FadeInDown.duration(280)}
@@ -367,7 +473,48 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
               />
             </Pressable>
           </View>
+          {tab === 'register' ? (
+            <Text style={[styles.ruleHintText, { color: theme.colors.textMuted }]}>
+              {t.auth.passwordRuleHint}
+            </Text>
+          ) : null}
         </View>
+
+        {tab === 'register' ? (
+          <View style={styles.fieldGroup}>
+            <Text style={[styles.label, { color: theme.colors.textPrimary }]}>
+              {t.auth.confirmPassword}
+            </Text>
+            <View
+              style={[
+                styles.inputWrapper,
+                { backgroundColor: theme.colors.surfaceMuted },
+              ]}
+            >
+              <Feather
+                name="lock"
+                size={15}
+                color={theme.colors.textMuted}
+                style={styles.inputIcon}
+              />
+              <TextInput
+                value={confirmPassword}
+                onChangeText={setConfirmPassword}
+                placeholder={t.auth.confirmPasswordPlaceholder}
+                placeholderTextColor={theme.colors.textMuted}
+                secureTextEntry={!showConfirmPassword}
+                style={[styles.input, { color: theme.colors.textPrimary }]}
+              />
+              <Pressable onPress={() => setShowConfirmPassword((prev) => !prev)}>
+                <Feather
+                  name={showConfirmPassword ? 'eye-off' : 'eye'}
+                  size={16}
+                  color={theme.colors.textMuted}
+                />
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
 
         {/* Utility row: Ingat saya & Lupa password? */}
         <View style={styles.utilityRow}>
@@ -460,6 +607,197 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
         </View>
       </Animated.View>
 
+      {/* Change Password Section on Login Screen */}
+      {tab === 'login' ? (
+        <Animated.View
+          entering={FadeInDown.delay(110).duration(280)}
+          style={[
+            styles.changePwdCard,
+            {
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+            },
+          ]}
+        >
+          <Pressable
+            onPress={() => {
+              setChangePwdExpanded((prev) => !prev);
+              setChangePwdNotice(null);
+              if (!changeEmail && email) {
+                setChangeEmail(email);
+              }
+            }}
+            style={styles.changePwdHeader}
+          >
+            <View style={styles.changePwdTitleRow}>
+              <View
+                style={[
+                  styles.changePwdIconBox,
+                  { backgroundColor: theme.colors.primaryHighlight },
+                ]}
+              >
+                <Feather
+                  name="key"
+                  size={14}
+                  color={theme.colors.primaryDeep}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={[
+                    styles.changePwdTitle,
+                    { color: theme.colors.textPrimary },
+                  ]}
+                >
+                  {t.auth.changePasswordTitle}
+                </Text>
+                <Text
+                  style={[
+                    styles.changePwdSubtitle,
+                    { color: theme.colors.textMuted },
+                  ]}
+                >
+                  {t.auth.changePasswordSubtitle}
+                </Text>
+              </View>
+            </View>
+            <Feather
+              name={changePwdExpanded ? 'chevron-up' : 'chevron-down'}
+              size={18}
+              color={theme.colors.textMuted}
+            />
+          </Pressable>
+
+          {changePwdExpanded ? (
+            <View style={styles.changePwdForm}>
+              {changePwdNotice ? (
+                <View
+                  style={[
+                    styles.feedbackBanner,
+                    {
+                      backgroundColor: changePwdNotice.isError
+                        ? theme.colors.dangerSurface
+                        : theme.colors.calloutBackground,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.feedbackText,
+                      {
+                        color: changePwdNotice.isError
+                          ? theme.colors.danger
+                          : theme.colors.primaryDeep,
+                      },
+                    ]}
+                  >
+                    {changePwdNotice.text}
+                  </Text>
+                </View>
+              ) : null}
+
+              <Text style={[styles.label, { color: theme.colors.textPrimary }]}>
+                {t.auth.email}
+              </Text>
+              <TextInput
+                value={changeEmail}
+                onChangeText={setChangeEmail}
+                placeholder="nama@email.com"
+                placeholderTextColor={theme.colors.textMuted}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                style={[
+                  styles.modalInput,
+                  {
+                    backgroundColor: theme.colors.surfaceMuted,
+                    color: theme.colors.textPrimary,
+                  },
+                ]}
+              />
+
+              <Text style={[styles.label, { color: theme.colors.textPrimary }]}>
+                {t.auth.currentPassword}
+              </Text>
+              <TextInput
+                value={currentPasswordInput}
+                onChangeText={setCurrentPasswordInput}
+                placeholder="••••••••"
+                placeholderTextColor={theme.colors.textMuted}
+                secureTextEntry
+                style={[
+                  styles.modalInput,
+                  {
+                    backgroundColor: theme.colors.surfaceMuted,
+                    color: theme.colors.textPrimary,
+                  },
+                ]}
+              />
+
+              <Text style={[styles.label, { color: theme.colors.textPrimary }]}>
+                {t.auth.newPasswordPlaceholder}
+              </Text>
+              <TextInput
+                value={changeNewPassword}
+                onChangeText={setChangeNewPassword}
+                placeholder={t.auth.newPasswordPlaceholder}
+                placeholderTextColor={theme.colors.textMuted}
+                secureTextEntry
+                style={[
+                  styles.modalInput,
+                  {
+                    backgroundColor: theme.colors.surfaceMuted,
+                    color: theme.colors.textPrimary,
+                  },
+                ]}
+              />
+
+              <Text style={[styles.label, { color: theme.colors.textPrimary }]}>
+                {t.auth.confirmPassword}
+              </Text>
+              <TextInput
+                value={changeConfirmPassword}
+                onChangeText={setChangeConfirmPassword}
+                placeholder={t.auth.confirmPasswordPlaceholder}
+                placeholderTextColor={theme.colors.textMuted}
+                secureTextEntry
+                style={[
+                  styles.modalInput,
+                  {
+                    backgroundColor: theme.colors.surfaceMuted,
+                    color: theme.colors.textPrimary,
+                  },
+                ]}
+              />
+
+              <Text style={[styles.ruleHintText, { color: theme.colors.textMuted }]}>
+                {t.auth.passwordRuleHint}
+              </Text>
+
+              <ScalePressable
+                onPress={handleChangePassword}
+                disabled={changePwdLoading}
+                style={[
+                  styles.primaryButton,
+                  {
+                    backgroundColor: theme.colors.primary,
+                    marginTop: 10,
+                    opacity: changePwdLoading ? 0.7 : 1,
+                  },
+                ]}
+              >
+                {changePwdLoading ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.primaryButtonText}>
+                    {t.auth.changePasswordBtn}
+                  </Text>
+                )}
+              </ScalePressable>
+            </View>
+          ) : null}
+        </Animated.View>
+      ) : null}
+
       {/* Security Footer */}
       <View style={styles.securityFooterRow}>
         <Feather name="shield" size={12} color={theme.colors.textMuted} />
@@ -519,7 +857,23 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
               ]}
             />
 
-            {otpSent ? (
+            {resetLinkSent ? (
+              <ScalePressable
+                onPress={() => setShowResetOtp((prev) => !prev)}
+                style={styles.optionalOtpLink}
+              >
+                <Text
+                  style={[
+                    styles.optionalOtpLinkText,
+                    { color: theme.colors.primaryDeep },
+                  ]}
+                >
+                  {t.auth.showOtpToggle}
+                </Text>
+              </ScalePressable>
+            ) : null}
+
+            {showResetOtp ? (
               <>
                 <TextInput
                   value={otpCode}
@@ -549,6 +903,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                     },
                   ]}
                 />
+                <TextInput
+                  value={confirmResetPassword}
+                  onChangeText={setConfirmResetPassword}
+                  placeholder={t.auth.confirmPasswordPlaceholder}
+                  placeholderTextColor={theme.colors.textMuted}
+                  secureTextEntry
+                  style={[
+                    styles.modalInput,
+                    {
+                      backgroundColor: theme.colors.surfaceMuted,
+                      color: theme.colors.textPrimary,
+                    },
+                  ]}
+                />
               </>
             ) : null}
 
@@ -556,7 +924,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
               <ScalePressable
                 onPress={() => {
                   setForgotModalVisible(false);
-                  setOtpSent(false);
+                  setResetLinkSent(false);
+                  setShowResetOtp(false);
                   setResetFeedback(null);
                 }}
                 style={[
@@ -575,7 +944,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
               </ScalePressable>
 
               <ScalePressable
-                onPress={otpSent ? handleVerifyResetOtp : handleSendResetOtp}
+                onPress={
+                  showResetOtp ? handleVerifyResetOtp : handleSendResetLink
+                }
                 disabled={resetLoading}
                 style={[
                   styles.modalConfirmBtn,
@@ -590,9 +961,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                 >
                   {resetLoading
                     ? t.auth.processing
-                    : otpSent
+                    : showResetOtp
                     ? t.auth.savePassword
-                    : t.auth.sendOtp}
+                    : t.auth.sendResetLink}
                 </Text>
               </ScalePressable>
             </View>
@@ -865,5 +1236,83 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 10,
+  },
+  topLangRow: {
+    width: '100%',
+    maxWidth: 390,
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginBottom: 8,
+  },
+  topLangSwitch: {
+    flexDirection: 'row',
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 3,
+    gap: 4,
+  },
+  topLangBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 9,
+  },
+  topLangText: {
+    fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  ruleHintText: {
+    fontSize: 11,
+    fontFamily: FONT_FAMILIES.medium,
+    marginTop: 5,
+  },
+  changePwdCard: {
+    width: '100%',
+    maxWidth: 390,
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 16,
+    marginTop: 14,
+  },
+  changePwdHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  changePwdTitleRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  changePwdIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  changePwdTitle: {
+    fontSize: 14,
+    fontFamily: FONT_FAMILIES.extrabold,
+  },
+  changePwdSubtitle: {
+    fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.regular,
+    marginTop: 1,
+  },
+  changePwdForm: {
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(148,163,184,0.2)',
+  },
+  optionalOtpLink: {
+    marginBottom: 10,
+    alignSelf: 'flex-start',
+  },
+  optionalOtpLinkText: {
+    fontSize: 12,
+    fontFamily: FONT_FAMILIES.bold,
   },
 });

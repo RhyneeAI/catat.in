@@ -38,9 +38,20 @@ export interface Translations {
     resetTitle: string;
     resetSubtitle: string;
     sendOtp: string;
+    sendResetLink: string;
+    resetLinkSentDesc: string;
+    showOtpToggle: string;
     savePassword: string;
     otpPlaceholder: string;
     newPasswordPlaceholder: string;
+    confirmPassword: string;
+    confirmPasswordPlaceholder: string;
+    passwordRuleHint: string;
+    changePasswordTitle: string;
+    changePasswordSubtitle: string;
+    currentPassword: string;
+    changePasswordBtn: string;
+    changePasswordSuccess: string;
     processing: string;
   };
   home: {
@@ -200,11 +211,25 @@ export const translations: Record<AppLanguage, Translations> = {
       securityFooter: 'Terenkripsi & Sinkronisasi Cloud 256-bit',
       resetTitle: 'Pemulihan Kata Sandi',
       resetSubtitle:
-        'Masukkan email terdaftar untuk menerima kode OTP reset password.',
+        'Masukkan email terdaftar untuk menerima tautan pemulihan kata sandi dari Supabase.',
       sendOtp: 'Kirim OTP',
+      sendResetLink: 'Kirim Tautan Reset',
+      resetLinkSentDesc:
+        'Tautan pemulihan sudah dikirim ke email Anda. Klik tautan di inbox untuk membuka formulir password baru.',
+      showOtpToggle: 'Punya kode OTP 6 digit? Masukkan di sini',
       savePassword: 'Simpan Password',
       otpPlaceholder: 'Kode OTP (6 digit)',
-      newPasswordPlaceholder: 'Kata sandi baru (min. 6 karakter)',
+      newPasswordPlaceholder: 'Password baru (min. 6 karakter, huruf + angka)',
+      confirmPassword: 'Konfirmasi Kata Sandi',
+      confirmPasswordPlaceholder: 'Ulangi password baru',
+      passwordRuleHint: 'Min. 6 karakter (wajib kombinasi huruf & angka)',
+      changePasswordTitle: 'Ubah Kata Sandi',
+      changePasswordSubtitle:
+        'Ganti password akun Anda sebelum masuk dengan memasukkan password lama & baru.',
+      currentPassword: 'Password Saat Ini',
+      changePasswordBtn: 'Ubah Password',
+      changePasswordSuccess:
+        'Kata sandi berhasil diubah! Silakan masuk dengan password baru Anda.',
       processing: 'Memproses...',
     },
     home: {
@@ -369,11 +394,25 @@ export const translations: Record<AppLanguage, Translations> = {
       securityFooter: '256-bit Cloud Sync & Encrypted',
       resetTitle: 'Password Recovery',
       resetSubtitle:
-        'Enter your registered email to receive a password reset OTP code.',
+        'Enter your registered email to receive a password recovery link from Supabase.',
       sendOtp: 'Send OTP',
+      sendResetLink: 'Send Reset Link',
+      resetLinkSentDesc:
+        'A recovery link has been sent to your email. Click the link in your inbox to set a new password.',
+      showOtpToggle: 'Have a 6-digit OTP code? Enter it here',
       savePassword: 'Save Password',
       otpPlaceholder: 'OTP Code (6 digits)',
-      newPasswordPlaceholder: 'New password (min. 6 characters)',
+      newPasswordPlaceholder: 'New password (min. 6 chars, letters + numbers)',
+      confirmPassword: 'Confirm Password',
+      confirmPasswordPlaceholder: 'Re-enter new password',
+      passwordRuleHint: 'Min. 6 characters (must include letters & numbers)',
+      changePasswordTitle: 'Change Password',
+      changePasswordSubtitle:
+        'Update your password directly from sign-in by confirming your current and new password.',
+      currentPassword: 'Current Password',
+      changePasswordBtn: 'Update Password',
+      changePasswordSuccess:
+        'Password updated! Please sign in with your new password.',
       processing: 'Processing...',
     },
     home: {

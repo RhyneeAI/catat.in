@@ -11,20 +11,49 @@ export interface AuthValidationResult {
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const LETTER_REGEX = /[a-zA-Z]/;
+const NUMBER_REGEX = /[0-9]/;
 
 export function validateEmail(email: string): boolean {
   return EMAIL_REGEX.test(email.trim());
 }
 
+/**
+ * Validates strong password policy: at least 6 characters with both letters and numbers.
+ */
 export function validatePassword(password: string): boolean {
-  return password.length >= 6;
+  return (
+    password.length >= 6 &&
+    LETTER_REGEX.test(password) &&
+    NUMBER_REGEX.test(password)
+  );
+}
+
+export function validatePasswordWithConfirm(
+  password: string,
+  confirmPassword: string
+): AuthValidationResult {
+  if (!validatePassword(password)) {
+    return {
+      valid: false,
+      error: 'Kata sandi minimal 6 karakter (kombinasi huruf dan angka).',
+    };
+  }
+  if (password !== confirmPassword) {
+    return {
+      valid: false,
+      error: 'Konfirmasi kata sandi tidak cocok.',
+    };
+  }
+  return { valid: true };
 }
 
 export function validateAuthForm(
   mode: AuthTabMode,
   email: string,
   password: string,
-  fullName?: string
+  fullName?: string,
+  confirmPassword?: string
 ): AuthValidationResult {
   if (mode === 'register' && (!fullName || fullName.trim().length < 2)) {
     return { valid: false, error: 'Nama lengkap minimal 2 karakter.' };
@@ -32,7 +61,20 @@ export function validateAuthForm(
   if (!validateEmail(email)) {
     return { valid: false, error: 'Format alamat email tidak valid.' };
   }
-  if (!validatePassword(password)) {
+  if (mode === 'register') {
+    if (!validatePassword(password)) {
+      return {
+        valid: false,
+        error: 'Kata sandi minimal 6 karakter (kombinasi huruf dan angka).',
+      };
+    }
+    if (confirmPassword !== undefined && password !== confirmPassword) {
+      return {
+        valid: false,
+        error: 'Konfirmasi kata sandi tidak cocok.',
+      };
+    }
+  } else if (password.length < 6) {
     return { valid: false, error: 'Kata sandi minimal 6 karakter.' };
   }
   return { valid: true };
@@ -61,9 +103,16 @@ export async function signUpWithEmail(
   email: string,
   password: string,
   fullName: string,
-  client: SupabaseClient = supabase
+  client: SupabaseClient = supabase,
+  confirmPassword?: string
 ) {
-  const check = validateAuthForm('register', email, password, fullName);
+  const check = validateAuthForm(
+    'register',
+    email,
+    password,
+    fullName,
+    confirmPassword
+  );
   if (!check.valid) {
     throw new Error(check.error);
   }
@@ -84,13 +133,15 @@ export async function signUpWithEmail(
 
 export async function requestPasswordResetOtp(
   email: string,
-  client: SupabaseClient = supabase
+  client: SupabaseClient = supabase,
+  redirectTo = 'catatin://auth/callback'
 ) {
   if (!validateEmail(email)) {
     throw new Error('Masukkan alamat email yang valid untuk reset kata sandi.');
   }
   const { data, error } = await client.auth.resetPasswordForEmail(
-    email.trim().toLowerCase()
+    email.trim().toLowerCase(),
+    { redirectTo }
   );
   if (error) {
     throw new Error(error.message);
@@ -102,7 +153,8 @@ export async function verifyOtpAndUpdatePassword(
   email: string,
   otpToken: string,
   newPassword: string,
-  client: SupabaseClient = supabase
+  client: SupabaseClient = supabase,
+  confirmPassword?: string
 ) {
   if (!validateEmail(email)) {
     throw new Error('Format alamat email tidak valid.');
@@ -111,7 +163,12 @@ export async function verifyOtpAndUpdatePassword(
     throw new Error('Kode OTP minimal 6 digit.');
   }
   if (!validatePassword(newPassword)) {
-    throw new Error('Kata sandi baru minimal 6 karakter.');
+    throw new Error(
+      'Kata sandi baru minimal 6 karakter (kombinasi huruf dan angka).'
+    );
+  }
+  if (confirmPassword !== undefined && newPassword !== confirmPassword) {
+    throw new Error('Konfirmasi kata sandi tidak cocok.');
   }
 
   const verifyRes = await client.auth.verifyOtp({
@@ -130,6 +187,115 @@ export async function verifyOtpAndUpdatePassword(
     throw new Error(updateRes.error.message);
   }
   return updateRes.data;
+}
+
+export async function updateRecoveredPassword(
+  newPassword: string,
+  confirmPassword: string,
+  client: SupabaseClient = supabase
+) {
+  const check = validatePasswordWithConfirm(newPassword, confirmPassword);
+  if (!check.valid) {
+    throw new Error(check.error);
+  }
+  const { data, error } = await client.auth.updateUser({
+    password: newPassword,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+  return data;
+}
+
+export async function changePasswordWithCredentials(
+  email: string,
+  currentPassword: string,
+  newPassword: string,
+  confirmPassword: string,
+  client: SupabaseClient = supabase
+) {
+  if (!validateEmail(email)) {
+    throw new Error('Format alamat email tidak valid.');
+  }
+  if (!currentPassword || currentPassword.length < 6) {
+    throw new Error('Kata sandi saat ini minimal 6 karakter.');
+  }
+  const check = validatePasswordWithConfirm(newPassword, confirmPassword);
+  if (!check.valid) {
+    throw new Error(check.error);
+  }
+  if (currentPassword === newPassword) {
+    throw new Error('Kata sandi baru harus berbeda dari kata sandi saat ini.');
+  }
+
+  const signInRes = await client.auth.signInWithPassword({
+    email: email.trim().toLowerCase(),
+    password: currentPassword,
+  });
+  if (signInRes.error) {
+    throw new Error(signInRes.error.message);
+  }
+
+  const updateRes = await client.auth.updateUser({
+    password: newPassword,
+  });
+  if (updateRes.error) {
+    throw new Error(updateRes.error.message);
+  }
+
+  await client.auth.signOut().catch(() => undefined);
+  return updateRes.data;
+}
+
+export interface ParsedAuthDeepLink {
+  code: string | null;
+  accessToken: string | null;
+  refreshToken: string | null;
+  type: string | null;
+}
+
+export function extractAuthParamsFromUrl(url: string): ParsedAuthDeepLink {
+  const queryStart = url.indexOf('?');
+  const hashStart = url.indexOf('#');
+
+  const queryStr =
+    queryStart >= 0
+      ? url.slice(queryStart + 1, hashStart >= 0 ? hashStart : undefined)
+      : '';
+  const hashStr = hashStart >= 0 ? url.slice(hashStart + 1) : '';
+
+  const queryParams = new URLSearchParams(queryStr);
+  const hashParams = new URLSearchParams(hashStr);
+
+  return {
+    code: queryParams.get('code') ?? hashParams.get('code'),
+    accessToken:
+      hashParams.get('access_token') ?? queryParams.get('access_token'),
+    refreshToken:
+      hashParams.get('refresh_token') ?? queryParams.get('refresh_token'),
+    type: hashParams.get('type') ?? queryParams.get('type'),
+  };
+}
+
+export async function handleAuthDeepLink(
+  url: string,
+  client: SupabaseClient = supabase
+): Promise<{ handled: boolean; isRecovery: boolean }> {
+  const parsed = extractAuthParamsFromUrl(url);
+  const isRecovery = parsed.type === 'recovery';
+
+  if (parsed.code) {
+    await client.auth.exchangeCodeForSession(parsed.code);
+    return { handled: true, isRecovery };
+  }
+  if (parsed.accessToken && parsed.refreshToken) {
+    await client.auth.setSession({
+      access_token: parsed.accessToken,
+      refresh_token: parsed.refreshToken,
+    });
+    return { handled: true, isRecovery };
+  }
+  return { handled: false, isRecovery };
 }
 
 export async function signInWithGoogleOAuth(

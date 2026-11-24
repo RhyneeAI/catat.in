@@ -1,14 +1,19 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import {
+  changePasswordWithCredentials,
+  extractAuthParamsFromUrl,
   fetchUserProfile,
+  handleAuthDeepLink,
   requestPasswordResetOtp,
   signInWithEmail,
   signInWithGoogleOAuth,
   signOutUser,
   signUpWithEmail,
+  updateRecoveredPassword,
   validateAuthForm,
   validateEmail,
   validatePassword,
+  validatePasswordWithConfirm,
   verifyOtpAndUpdatePassword,
 } from '../src/services/authService';
 
@@ -64,14 +69,22 @@ describe('Task 3: Authentication, Forgot Password OTP & OAuth Flow', () => {
   test('validates email, password, and registration form inputs', () => {
     expect(validateEmail('student@kampus.ac.id')).toBe(true);
     expect(validateEmail('invalid-email')).toBe(false);
-    expect(validatePassword('123456')).toBe(true);
-    expect(validatePassword('123')).toBe(false);
+    expect(validatePassword('abc123')).toBe(true);
+    expect(validatePassword('123456')).toBe(false);
+    expect(validatePassword('abcdef')).toBe(false);
+    expect(validatePassword('a12')).toBe(false);
+    expect(validatePasswordWithConfirm('abc123', 'abc124').valid).toBe(false);
+    expect(validatePasswordWithConfirm('abc123', 'abc123').valid).toBe(true);
 
     expect(validateAuthForm('register', 'user@mail.com', 'secret123', '')).toEqual({
       valid: false,
       error: 'Nama lengkap minimal 2 karakter.',
     });
-    expect(validateAuthForm('register', 'user@mail.com', 'secret123', 'Budi')).toEqual({
+    expect(validateAuthForm('register', 'user@mail.com', '123456', 'Budi')).toEqual({
+      valid: false,
+      error: 'Kata sandi minimal 6 karakter (kombinasi huruf dan angka).',
+    });
+    expect(validateAuthForm('register', 'user@mail.com', 'secret123', 'Budi', 'secret123')).toEqual({
       valid: true,
     });
   });
@@ -95,17 +108,21 @@ describe('Task 3: Authentication, Forgot Password OTP & OAuth Flow', () => {
     expect(signUpRes.user?.email).toBe('newuser@mail.com');
   });
 
-  test('handles Forgot Password OTP request and password update', async () => {
+  test('handles Forgot Password reset link & optional OTP password update', async () => {
     const mockClient = createMockSupabaseAuthClient();
 
     await requestPasswordResetOtp('user@mail.com', mockClient);
-    expect(mockClient.auth.resetPasswordForEmail).toHaveBeenCalledWith('user@mail.com');
+    expect(mockClient.auth.resetPasswordForEmail).toHaveBeenCalledWith(
+      'user@mail.com',
+      { redirectTo: 'catatin://auth/callback' }
+    );
 
     const updated = await verifyOtpAndUpdatePassword(
       'user@mail.com',
       '654321',
       'newSecret99',
-      mockClient
+      mockClient,
+      'newSecret99'
     );
     expect(updated.user?.id).toBe('u1');
     expect(mockClient.auth.verifyOtp).toHaveBeenCalledWith({
@@ -115,6 +132,74 @@ describe('Task 3: Authentication, Forgot Password OTP & OAuth Flow', () => {
     });
     expect(mockClient.auth.updateUser).toHaveBeenCalledWith({
       password: 'newSecret99',
+    });
+
+    await updateRecoveredPassword('pass123', 'pass123', mockClient);
+    expect(mockClient.auth.updateUser).toHaveBeenCalledWith({
+      password: 'pass123',
+    });
+  });
+
+  test('supports Change Password with old/new/confirm policy and deep-link recovery parsing', async () => {
+    const mockClient = {
+      ...createMockSupabaseAuthClient(),
+      auth: {
+        ...createMockSupabaseAuthClient().auth,
+        exchangeCodeForSession: jest.fn(async () => ({ data: {}, error: null })),
+        setSession: jest.fn(async () => ({ data: {}, error: null })),
+      },
+    } as unknown as SupabaseClient;
+
+    await expect(
+      changePasswordWithCredentials(
+        'user@mail.com',
+        'oldPass1',
+        '123456',
+        '123456',
+        mockClient
+      )
+    ).rejects.toThrow('huruf dan angka');
+
+    await expect(
+      changePasswordWithCredentials(
+        'user@mail.com',
+        'oldPass1',
+        'newPass1',
+        'mismatch1',
+        mockClient
+      )
+    ).rejects.toThrow('tidak cocok');
+
+    await changePasswordWithCredentials(
+      'user@mail.com',
+      'oldPass1',
+      'newPass1',
+      'newPass1',
+      mockClient
+    );
+    expect(mockClient.auth.signInWithPassword).toHaveBeenCalledWith({
+      email: 'user@mail.com',
+      password: 'oldPass1',
+    });
+    expect(mockClient.auth.updateUser).toHaveBeenCalledWith({
+      password: 'newPass1',
+    });
+    expect(mockClient.auth.signOut).toHaveBeenCalled();
+
+    const parsed = extractAuthParamsFromUrl(
+      'catatin://auth/callback#access_token=abc&refresh_token=def&type=recovery'
+    );
+    expect(parsed.type).toBe('recovery');
+    expect(parsed.accessToken).toBe('abc');
+
+    const dl = await handleAuthDeepLink(
+      'catatin://auth/callback#access_token=abc&refresh_token=def&type=recovery',
+      mockClient
+    );
+    expect(dl).toEqual({ handled: true, isRecovery: true });
+    expect(mockClient.auth.setSession).toHaveBeenCalledWith({
+      access_token: 'abc',
+      refresh_token: 'def',
     });
   });
 
