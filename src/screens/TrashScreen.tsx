@@ -1,0 +1,487 @@
+import React from 'react';
+import {
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useTheme } from '../context/ThemeContext';
+import {
+  calculateTrashRetention,
+  summarizeNoteCard,
+} from '../services/notesService';
+import { Note } from '../types/models';
+
+interface TrashScreenProps {
+  trashNotes: Note[];
+  onBack: () => void;
+  onRestoreNote: (noteId: string) => Promise<void>;
+  onPermanentDeleteNote: (note: Note) => Promise<void>;
+  onEmptyTrash: () => Promise<void>;
+  onNavigateProfile: () => void;
+  userInitials?: string;
+}
+
+export const TrashScreen: React.FC<TrashScreenProps> = ({
+  trashNotes,
+  onBack,
+  onRestoreNote,
+  onPermanentDeleteNote,
+  onEmptyTrash,
+  onNavigateProfile,
+  userInitials = 'CI',
+}) => {
+  const { theme } = useTheme();
+
+  return (
+    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+      {/* Top App Bar matching Figma 82:165 */}
+      <View
+        style={[
+          styles.topBar,
+          {
+            backgroundColor: theme.colors.surface,
+            borderBottomColor: theme.colors.border,
+          },
+        ]}
+      >
+        <Pressable onPress={onBack} style={styles.backBtn}>
+          <Text style={[styles.backIcon, { color: theme.colors.textPrimary }]}>
+            ←
+          </Text>
+        </Pressable>
+        <Text style={[styles.topBarTitle, { color: theme.colors.textPrimary }]}>
+          Trash
+        </Text>
+        <Pressable
+          onPress={onNavigateProfile}
+          style={[
+            styles.avatarCircle,
+            { backgroundColor: theme.colors.primaryHighlight },
+          ]}
+        >
+          <Text style={[styles.avatarText, { color: theme.colors.primaryDeep }]}>
+            {userInitials}
+          </Text>
+        </Pressable>
+      </View>
+
+      <ScrollView contentContainerStyle={styles.scrollContent}>
+        {/* Counter & Kosongkan Row */}
+        <View style={styles.headerCounterRow}>
+          <Text style={[styles.counterLabel, { color: theme.colors.textSecondary }]}>
+            🗑 {trashNotes.length} CATATAN DI SAMPAH
+          </Text>
+          {trashNotes.length > 0 ? (
+            <Pressable
+              onPress={onEmptyTrash}
+              style={[
+                styles.emptyTrashBtn,
+                { backgroundColor: theme.colors.dangerSurface },
+              ]}
+            >
+              <Text style={[styles.emptyTrashBtnText, { color: theme.colors.danger }]}>
+                ☒ Kosongkan
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+
+        {/* 30-Day Retention Info Banner matching Figma 82:182 */}
+        <View
+          style={[
+            styles.retentionBanner,
+            {
+              backgroundColor: theme.colors.surfaceMuted,
+              borderColor: theme.colors.border,
+            },
+          ]}
+        >
+          <Text style={{ fontSize: 14, marginRight: 10, color: theme.colors.primaryDeep }}>
+            ⓘ
+          </Text>
+          <Text style={[styles.retentionBannerText, { color: theme.colors.textSecondary }]}>
+            Catatan di Sampah akan dihapus permanen secara otomatis setelah{' '}
+            <Text style={{ fontWeight: '700', color: theme.colors.textPrimary }}>
+              30 hari.
+            </Text>
+          </Text>
+        </View>
+
+        {/* Trash Cards List */}
+        {trashNotes.length === 0 ? (
+          <View
+            style={[
+              styles.emptyCard,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            <Text style={[styles.emptyTitle, { color: theme.colors.textPrimary }]}>
+              Sampah Kosong
+            </Text>
+            <Text style={[styles.emptyDesc, { color: theme.colors.textMuted }]}>
+              Tidak ada catatan yang dihapus saat ini.
+            </Text>
+          </View>
+        ) : (
+          trashNotes.map((note) => {
+            const retention = calculateTrashRetention(
+              note.deleted_at || new Date().toISOString()
+            );
+            const summary = summarizeNoteCard(note);
+            const categoryLabel =
+              note.category_name || note.labels[0] || 'Umum';
+
+            return (
+              <View
+                key={note.id}
+                style={[
+                  styles.trashCard,
+                  {
+                    backgroundColor: theme.colors.surface,
+                    borderColor: theme.colors.border,
+                  },
+                ]}
+              >
+                {/* Top Meta Row: Category + Remaining Days */}
+                <View style={styles.cardMetaRow}>
+                  <View style={styles.leftMetaGroup}>
+                    <View
+                      style={[
+                        styles.categoryChip,
+                        { backgroundColor: theme.colors.surfaceMuted },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.categoryChipText,
+                          { color: theme.colors.textSecondary },
+                        ]}
+                      >
+                        {categoryLabel}
+                      </Text>
+                    </View>
+
+                    <View
+                      style={[
+                        styles.retentionBadge,
+                        retention.isUrgent
+                          ? { backgroundColor: theme.colors.dangerSurface }
+                          : { backgroundColor: 'transparent' },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.retentionBadgeText,
+                          {
+                            color: retention.isUrgent
+                              ? theme.colors.danger
+                              : theme.colors.textMuted,
+                          },
+                        ]}
+                      >
+                        {retention.isUrgent ? '⚠ ' : '⏱ '}
+                        {retention.badgeText}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+
+                {/* Title */}
+                <Text
+                  style={[styles.cardTitle, { color: theme.colors.textPrimary }]}
+                >
+                  {note.title || 'Catatan Tanpa Judul'}
+                </Text>
+
+                {/* Preview Content */}
+                {summary.checklistItems.length > 0 ? (
+                  <View style={styles.checklistWrap}>
+                    {summary.checklistItems.map((item) => (
+                      <Text
+                        key={item.id}
+                        style={[
+                          styles.checklistPreviewItem,
+                          { color: theme.colors.textMuted },
+                        ]}
+                      >
+                        ☑ {item.text}
+                      </Text>
+                    ))}
+                  </View>
+                ) : (
+                  <Text
+                    numberOfLines={2}
+                    style={[
+                      styles.snippetText,
+                      { color: theme.colors.textSecondary },
+                    ]}
+                  >
+                    {summary.snippet || 'Tidak ada pratinjau teks.'}
+                  </Text>
+                )}
+
+                {summary.firstImage ? (
+                  <View style={styles.imagePreviewBox}>
+                    <Image
+                      source={{ uri: summary.firstImage.url }}
+                      style={styles.previewImage}
+                      resizeMode="cover"
+                    />
+                    <View style={styles.imageOverlayBadge}>
+                      <Text style={styles.imageOverlayText}>
+                        🖼 1 sketsa terlampir
+                      </Text>
+                    </View>
+                  </View>
+                ) : null}
+
+                {/* Bottom Action Row: Deleted Ago + Pulihkan + Permanent Delete */}
+                <View
+                  style={[
+                    styles.cardActionRow,
+                    { borderTopColor: theme.colors.border },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.deletedAgoText,
+                      { color: theme.colors.textMuted },
+                    ]}
+                  >
+                    {retention.deletedAgoText}
+                  </Text>
+
+                  <View style={styles.actionButtonsGroup}>
+                    <Pressable
+                      onPress={() => onRestoreNote(note.id)}
+                      style={[
+                        styles.restoreBtn,
+                        { backgroundColor: theme.colors.primaryHighlight },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.restoreBtnText,
+                          { color: theme.colors.primaryDeep },
+                        ]}
+                      >
+                        ↺ Pulihkan
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
+                      onPress={() => onPermanentDeleteNote(note)}
+                      style={styles.deletePermBtn}
+                    >
+                      <Text style={{ color: theme.colors.danger, fontSize: 15 }}>
+                        🗑
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+              </View>
+            );
+          })
+        )}
+      </ScrollView>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  topBar: {
+    height: 58,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: 1,
+  },
+  backBtn: {
+    padding: 6,
+  },
+  backIcon: {
+    fontSize: 20,
+    fontWeight: '700',
+  },
+  topBarTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  avatarCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  scrollContent: {
+    padding: 16,
+    paddingBottom: 48,
+  },
+  headerCounterRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  counterLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+  },
+  emptyTrashBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 9999,
+  },
+  emptyTrashBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  retentionBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginBottom: 16,
+  },
+  retentionBannerText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  emptyCard: {
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 32,
+    alignItems: 'center',
+  },
+  emptyTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  emptyDesc: {
+    fontSize: 12,
+  },
+  trashCard: {
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 16,
+    marginBottom: 14,
+  },
+  cardMetaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  leftMetaGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  categoryChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  categoryChipText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  retentionBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  retentionBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  cardTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    marginBottom: 6,
+  },
+  snippetText: {
+    fontSize: 12.5,
+    lineHeight: 18,
+    marginBottom: 10,
+  },
+  checklistWrap: {
+    gap: 4,
+    marginBottom: 10,
+  },
+  checklistPreviewItem: {
+    fontSize: 12,
+    textDecorationLine: 'line-through',
+  },
+  imagePreviewBox: {
+    height: 110,
+    borderRadius: 12,
+    overflow: 'hidden',
+    marginBottom: 12,
+    backgroundColor: '#1E293B',
+  },
+  previewImage: {
+    width: '100%',
+    height: '100%',
+  },
+  imageOverlayBadge: {
+    position: 'absolute',
+    left: 8,
+    bottom: 8,
+    backgroundColor: 'rgba(15, 23, 42, 0.75)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  imageOverlayText: {
+    color: '#FFFFFF',
+    fontSize: 10.5,
+    fontWeight: '600',
+  },
+  cardActionRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingTop: 10,
+    borderTopWidth: 1,
+  },
+  deletedAgoText: {
+    fontSize: 11,
+  },
+  actionButtonsGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  restoreBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 9999,
+  },
+  restoreBtnText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  deletePermBtn: {
+    padding: 4,
+  },
+});
