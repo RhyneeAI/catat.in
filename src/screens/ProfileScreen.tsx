@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Image,
   Modal,
   ScrollView,
@@ -77,6 +78,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [isEditingEmail, setIsEditingEmail] = useState(false);
   const [newEmailInput, setNewEmailInput] = useState('');
   const [otpInput, setOtpInput] = useState('');
+  const [showOtpEntry, setShowOtpEntry] = useState(false);
   const [emailSaving, setEmailSaving] = useState(false);
   const [emailNotice, setEmailNotice] = useState<{
     text: string;
@@ -108,6 +110,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   useEffect(() => {
     void syncAuthStatus();
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void syncAuthStatus();
+      }
+    });
+    return () => sub.remove();
   }, [syncAuthStatus]);
 
   const handleAutoSaveName = async () => {
@@ -655,57 +663,74 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               >
                 {t.profile.pendingVerificationDesc}
               </Text>
-              <View style={styles.otpRow}>
-                <TextInput
-                  value={otpInput}
-                  onChangeText={setOtpInput}
-                  keyboardType="number-pad"
-                  maxLength={8}
-                  placeholder={t.profile.otpPlaceholder}
-                  placeholderTextColor={theme.colors.textMuted}
-                  style={[
-                    styles.otpInput,
-                    {
-                      backgroundColor: theme.colors.surface,
-                      borderColor: theme.colors.border,
-                      color: theme.colors.textPrimary,
-                    },
-                  ]}
-                />
-                <ScalePressable
-                  onPress={handleVerifyEmailOtp}
-                  style={[
-                    styles.verifyOtpBtn,
-                    {
-                      backgroundColor: theme.colors.primary,
-                      opacity: emailSaving || otpInput.trim().length < 6 ? 0.6 : 1,
-                    },
-                  ]}
-                >
-                  <Text style={styles.verifyOtpBtnText}>
-                    {t.profile.verifyOtpBtn}
-                  </Text>
-                </ScalePressable>
-              </View>
+
               <ScalePressable
                 onPress={syncAuthStatus}
-                style={styles.refreshStatusLink}
+                style={[
+                  styles.primaryCheckStatusBtn,
+                  { backgroundColor: theme.colors.primary },
+                ]}
               >
                 <Feather
                   name="refresh-cw"
-                  size={12}
-                  color={theme.colors.primaryDeep}
-                  style={{ marginRight: 5 }}
+                  size={13}
+                  color="#FFFFFF"
+                  style={{ marginRight: 6 }}
                 />
+                <Text style={styles.primaryCheckStatusText}>
+                  {t.profile.refreshStatusBtn}
+                </Text>
+              </ScalePressable>
+
+              <ScalePressable
+                onPress={() => setShowOtpEntry((prev) => !prev)}
+                style={styles.refreshStatusLink}
+              >
                 <Text
                   style={[
                     styles.refreshStatusText,
                     { color: theme.colors.primaryDeep },
                   ]}
                 >
-                  {t.profile.refreshStatusBtn}
+                  {t.profile.showOtpToggle}
                 </Text>
               </ScalePressable>
+
+              {showOtpEntry ? (
+                <View style={[styles.otpRow, { marginTop: 10 }]}>
+                  <TextInput
+                    value={otpInput}
+                    onChangeText={setOtpInput}
+                    keyboardType="number-pad"
+                    maxLength={8}
+                    placeholder={t.profile.otpPlaceholder}
+                    placeholderTextColor={theme.colors.textMuted}
+                    style={[
+                      styles.otpInput,
+                      {
+                        backgroundColor: theme.colors.surface,
+                        borderColor: theme.colors.border,
+                        color: theme.colors.textPrimary,
+                      },
+                    ]}
+                  />
+                  <ScalePressable
+                    onPress={handleVerifyEmailOtp}
+                    style={[
+                      styles.verifyOtpBtn,
+                      {
+                        backgroundColor: theme.colors.primaryDeep,
+                        opacity:
+                          emailSaving || otpInput.trim().length < 6 ? 0.6 : 1,
+                      },
+                    ]}
+                  >
+                    <Text style={styles.verifyOtpBtnText}>
+                      {t.profile.verifyOtpBtn}
+                    </Text>
+                  </ScalePressable>
+                </View>
+              ) : null}
             </View>
           ) : null}
 
@@ -1482,6 +1507,19 @@ const styles = StyleSheet.create({
   },
   refreshStatusText: {
     fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  primaryCheckStatusBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 9,
+    paddingHorizontal: 14,
+    borderRadius: 9,
+  },
+  primaryCheckStatusText: {
+    color: '#FFFFFF',
+    fontSize: 12,
     fontFamily: FONT_FAMILIES.bold,
   },
   emailNoticeText: {

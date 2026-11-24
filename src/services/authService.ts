@@ -159,6 +159,9 @@ export interface AccountAuthStatus {
 export async function fetchCurrentAuthStatus(
   client: SupabaseClient = supabase
 ): Promise<AccountAuthStatus> {
+  if (typeof client.auth.refreshSession === 'function') {
+    await client.auth.refreshSession().catch(() => undefined);
+  }
   const { data, error } = await client.auth.getUser();
   if (error) {
     throw new Error(error.message);
@@ -175,7 +178,8 @@ export async function fetchCurrentAuthStatus(
 export async function requestEmailChange(
   newEmail: string,
   currentEmail?: string | null,
-  client: SupabaseClient = supabase
+  client: SupabaseClient = supabase,
+  emailRedirectTo = 'catatin://auth/callback'
 ) {
   const trimmed = newEmail.trim().toLowerCase();
   if (!validateEmail(trimmed)) {
@@ -184,9 +188,10 @@ export async function requestEmailChange(
   if (currentEmail && trimmed === currentEmail.trim().toLowerCase()) {
     throw new Error('Email baru harus berbeda dari email saat ini.');
   }
-  const { data, error } = await client.auth.updateUser({
-    email: trimmed,
-  });
+  const { data, error } = await client.auth.updateUser(
+    { email: trimmed },
+    { emailRedirectTo }
+  );
   if (error) {
     throw new Error(error.message);
   }

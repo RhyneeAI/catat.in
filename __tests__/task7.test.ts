@@ -172,7 +172,10 @@ describe('Task 7: Profile Screen, User Statistics & Logout Integration', () => {
     ).rejects.toThrow('berbeda');
 
     await requestEmailChange('BARU@catat.in', 'lama@catat.in', mockClient);
-    expect(updateUser).toHaveBeenCalledWith({ email: 'baru@catat.in' });
+    expect(updateUser).toHaveBeenCalledWith(
+      { email: 'baru@catat.in' },
+      { emailRedirectTo: 'catatin://auth/callback' }
+    );
 
     const status = await fetchCurrentAuthStatus(mockClient);
     expect(status).toEqual({

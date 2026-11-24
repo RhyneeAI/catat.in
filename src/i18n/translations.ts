@@ -151,6 +151,7 @@ export interface Translations {
     pendingVerificationDesc: string;
     otpPlaceholder: string;
     verifyOtpBtn: string;
+    showOtpToggle: string;
     refreshStatusBtn: string;
     emailChangeSent: string;
     emailVerifiedSuccess: string;
@@ -315,12 +316,13 @@ export const translations: Record<AppLanguage, Translations> = {
       sendVerificationBtn: 'Kirim Verifikasi',
       pendingVerificationTitle: 'Menunggu Verifikasi Email Baru',
       pendingVerificationDesc:
-        'Konfirmasi tautan yang dikirim ke email baru Anda, atau masukkan kode OTP jika tersedia:',
+        'Buka email baru Anda (dan email lama jika diminta) lalu klik tautan konfirmasi dari Supabase. Setelah itu kembali ke sini.',
       otpPlaceholder: 'Kode OTP 6 digit',
       verifyOtpBtn: 'Verifikasi OTP',
-      refreshStatusBtn: 'Cek Status',
+      showOtpToggle: 'Punya kode OTP 6 digit? Masukkan di sini',
+      refreshStatusBtn: 'Cek Status Verifikasi',
       emailChangeSent:
-        'Permintaan ubah email terkirim. Silakan verifikasi email baru Anda agar perubahan aktif.',
+        'Tautan verifikasi sudah dikirim ke email baru Anda. Klik tautan tersebut lalu cek status di bawah.',
       emailVerifiedSuccess: 'Email baru berhasil diverifikasi dan aktif!',
       sameEmailError: 'Email baru harus berbeda dari email saat ini.',
       invalidEmailError: 'Format alamat email tidak valid.',
@@ -481,12 +483,13 @@ export const translations: Record<AppLanguage, Translations> = {
       sendVerificationBtn: 'Send Verification',
       pendingVerificationTitle: 'Pending New Email Verification',
       pendingVerificationDesc:
-        'Confirm the verification link sent to your new email, or enter the OTP code below:',
+        'Open your new email inbox (and current email if required) and click the confirmation link from Supabase, then return here.',
       otpPlaceholder: '6-digit OTP code',
       verifyOtpBtn: 'Verify OTP',
-      refreshStatusBtn: 'Check Status',
+      showOtpToggle: 'Have a 6-digit OTP code? Enter it here',
+      refreshStatusBtn: 'Check Verification Status',
       emailChangeSent:
-        'Email change verification sent. Please re-verify your new email to activate it.',
+        'Verification link sent to your new email. Click the link, then check status below.',
       emailVerifiedSuccess: 'New email verified and updated successfully!',
       sameEmailError: 'New email must be different from your current email.',
       invalidEmailError: 'Invalid email address format.',
