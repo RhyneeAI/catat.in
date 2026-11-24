@@ -22,6 +22,7 @@ import {
   fetchCurrentAuthStatus,
   linkGoogleAccount,
   requestEmailChange,
+  updateRecoveredPassword,
   verifyEmailChangeOtp,
 } from '../services/authService';
 import { decodeBase64ToUint8Array } from '../services/notesService';
@@ -86,6 +87,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     isError?: boolean;
   } | null>(null);
   const [linkingGoogle, setLinkingGoogle] = useState(false);
+  const [isEditingPassword, setIsEditingPassword] = useState(false);
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [passwordNotice, setPasswordNotice] = useState<{
+    text: string;
+    isError?: boolean;
+  } | null>(null);
 
   const profileRef = useRef(profile);
   profileRef.current = profile;
@@ -256,6 +265,30 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       });
     } finally {
       setLinkingGoogle(false);
+    }
+  };
+
+  const handleUpdatePassword = async () => {
+    if (savingPassword) return;
+    setPasswordNotice(null);
+    setSavingPassword(true);
+    try {
+      await updateRecoveredPassword(newPasswordInput, confirmPasswordInput);
+      setNewPasswordInput('');
+      setConfirmPasswordInput('');
+      setIsEditingPassword(false);
+      setPasswordNotice({
+        text: t.profile.profileSaved,
+        isError: false,
+      });
+    } catch (err: unknown) {
+      setPasswordNotice({
+        text:
+          err instanceof Error ? err.message : 'Failed to update password.',
+        isError: true,
+      });
+    } finally {
+      setSavingPassword(false);
     }
   };
 
@@ -924,6 +957,158 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 </>
               )}
             </ScalePressable>
+          ) : null}
+        </Animated.View>
+
+        {/* Change Password Card */}
+        <Animated.View
+          entering={FadeInDown.delay(105).duration(260)}
+          style={[
+            styles.sectionCard,
+            {
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+            },
+          ]}
+        >
+          <View style={styles.accountSectionHeader}>
+            <Text
+              style={[
+                styles.sectionTitle,
+                { color: theme.colors.textPrimary, marginBottom: 0 },
+              ]}
+            >
+              {t.auth.changePasswordTitle}
+            </Text>
+            {!isEditingPassword ? (
+              <ScalePressable
+                onPress={() => {
+                  setIsEditingPassword(true);
+                  setPasswordNotice(null);
+                }}
+                style={[
+                  styles.changeEmailBtn,
+                  { backgroundColor: theme.colors.primaryHighlight },
+                ]}
+              >
+                <Feather
+                  name="key"
+                  size={12}
+                  color={theme.colors.primaryDeep}
+                  style={{ marginRight: 5 }}
+                />
+                <Text
+                  style={[
+                    styles.changeEmailBtnText,
+                    { color: theme.colors.primaryDeep },
+                  ]}
+                >
+                  {t.auth.changePasswordBtn}
+                </Text>
+              </ScalePressable>
+            ) : null}
+          </View>
+
+          <Text
+            style={{
+              fontSize: 12,
+              fontFamily: FONT_FAMILIES.regular,
+              color: theme.colors.textMuted,
+            }}
+          >
+            {t.auth.passwordRuleHint}
+          </Text>
+
+          {isEditingPassword ? (
+            <View style={styles.emailEditBox}>
+              <TextInput
+                value={newPasswordInput}
+                onChangeText={setNewPasswordInput}
+                placeholder={t.auth.newPasswordPlaceholder}
+                placeholderTextColor={theme.colors.textMuted}
+                secureTextEntry
+                style={[
+                  styles.emailInput,
+                  {
+                    backgroundColor: theme.colors.surfaceMuted,
+                    borderColor: theme.colors.border,
+                    color: theme.colors.textPrimary,
+                  },
+                ]}
+              />
+              <TextInput
+                value={confirmPasswordInput}
+                onChangeText={setConfirmPasswordInput}
+                placeholder={t.auth.confirmPasswordPlaceholder}
+                placeholderTextColor={theme.colors.textMuted}
+                secureTextEntry
+                style={[
+                  styles.emailInput,
+                  {
+                    backgroundColor: theme.colors.surfaceMuted,
+                    borderColor: theme.colors.border,
+                    color: theme.colors.textPrimary,
+                  },
+                ]}
+              />
+              <View style={styles.emailActionRow}>
+                <ScalePressable
+                  onPress={() => {
+                    if (!savingPassword) {
+                      setIsEditingPassword(false);
+                      setNewPasswordInput('');
+                      setConfirmPasswordInput('');
+                    }
+                  }}
+                  style={[
+                    styles.emailSecondaryBtn,
+                    { backgroundColor: theme.colors.surfaceMuted },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.emailSecondaryText,
+                      { color: theme.colors.textSecondary },
+                    ]}
+                  >
+                    {t.common.cancel}
+                  </Text>
+                </ScalePressable>
+                <ScalePressable
+                  onPress={handleUpdatePassword}
+                  style={[
+                    styles.emailPrimaryBtn,
+                    {
+                      backgroundColor: theme.colors.primary,
+                      opacity: savingPassword ? 0.7 : 1,
+                    },
+                  ]}
+                >
+                  {savingPassword ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.emailPrimaryText}>
+                      {t.auth.savePassword}
+                    </Text>
+                  )}
+                </ScalePressable>
+              </View>
+            </View>
+          ) : null}
+
+          {passwordNotice ? (
+            <Text
+              style={[
+                styles.emailNoticeText,
+                {
+                  color: passwordNotice.isError
+                    ? theme.colors.danger
+                    : theme.colors.primaryDeep,
+                },
+              ]}
+            >
+              {passwordNotice.text}
+            </Text>
           ) : null}
         </Animated.View>
 

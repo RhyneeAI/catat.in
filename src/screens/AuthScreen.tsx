@@ -17,7 +17,6 @@ import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import {
   AuthTabMode,
-  changePasswordWithCredentials,
   requestPasswordResetOtp,
   signInWithEmail,
   signInWithGoogleOAuth,
@@ -54,17 +53,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
   const [confirmResetPassword, setConfirmResetPassword] = useState('');
   const [resetLoading, setResetLoading] = useState(false);
   const [resetFeedback, setResetFeedback] = useState<string | null>(null);
-
-  const [changePwdExpanded, setChangePwdExpanded] = useState(false);
-  const [changeEmail, setChangeEmail] = useState('');
-  const [currentPasswordInput, setCurrentPasswordInput] = useState('');
-  const [changeNewPassword, setChangeNewPassword] = useState('');
-  const [changeConfirmPassword, setChangeConfirmPassword] = useState('');
-  const [changePwdLoading, setChangePwdLoading] = useState(false);
-  const [changePwdNotice, setChangePwdNotice] = useState<{
-    text: string;
-    isError?: boolean;
-  } | null>(null);
 
   const handleSubmit = async () => {
     setErrorMessage(null);
@@ -162,33 +150,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
       );
     } finally {
       setResetLoading(false);
-    }
-  };
-
-  const handleChangePassword = async () => {
-    if (changePwdLoading) return;
-    setChangePwdNotice(null);
-    setChangePwdLoading(true);
-    try {
-      const targetEmail = (changeEmail || email).trim();
-      await changePasswordWithCredentials(
-        targetEmail,
-        currentPasswordInput,
-        changeNewPassword,
-        changeConfirmPassword
-      );
-      setCurrentPasswordInput('');
-      setChangeNewPassword('');
-      setChangeConfirmPassword('');
-      setChangePwdExpanded(false);
-      setInfoMessage(t.auth.changePasswordSuccess);
-    } catch (err: unknown) {
-      setChangePwdNotice({
-        text: err instanceof Error ? err.message : 'Gagal mengubah password.',
-        isError: true,
-      });
-    } finally {
-      setChangePwdLoading(false);
     }
   };
 
@@ -606,197 +567,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
           </Pressable>
         </View>
       </Animated.View>
-
-      {/* Change Password Section on Login Screen */}
-      {tab === 'login' ? (
-        <Animated.View
-          entering={FadeInDown.delay(110).duration(280)}
-          style={[
-            styles.changePwdCard,
-            {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
-            },
-          ]}
-        >
-          <Pressable
-            onPress={() => {
-              setChangePwdExpanded((prev) => !prev);
-              setChangePwdNotice(null);
-              if (!changeEmail && email) {
-                setChangeEmail(email);
-              }
-            }}
-            style={styles.changePwdHeader}
-          >
-            <View style={styles.changePwdTitleRow}>
-              <View
-                style={[
-                  styles.changePwdIconBox,
-                  { backgroundColor: theme.colors.primaryHighlight },
-                ]}
-              >
-                <Feather
-                  name="key"
-                  size={14}
-                  color={theme.colors.primaryDeep}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text
-                  style={[
-                    styles.changePwdTitle,
-                    { color: theme.colors.textPrimary },
-                  ]}
-                >
-                  {t.auth.changePasswordTitle}
-                </Text>
-                <Text
-                  style={[
-                    styles.changePwdSubtitle,
-                    { color: theme.colors.textMuted },
-                  ]}
-                >
-                  {t.auth.changePasswordSubtitle}
-                </Text>
-              </View>
-            </View>
-            <Feather
-              name={changePwdExpanded ? 'chevron-up' : 'chevron-down'}
-              size={18}
-              color={theme.colors.textMuted}
-            />
-          </Pressable>
-
-          {changePwdExpanded ? (
-            <View style={styles.changePwdForm}>
-              {changePwdNotice ? (
-                <View
-                  style={[
-                    styles.feedbackBanner,
-                    {
-                      backgroundColor: changePwdNotice.isError
-                        ? theme.colors.dangerSurface
-                        : theme.colors.calloutBackground,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.feedbackText,
-                      {
-                        color: changePwdNotice.isError
-                          ? theme.colors.danger
-                          : theme.colors.primaryDeep,
-                      },
-                    ]}
-                  >
-                    {changePwdNotice.text}
-                  </Text>
-                </View>
-              ) : null}
-
-              <Text style={[styles.label, { color: theme.colors.textPrimary }]}>
-                {t.auth.email}
-              </Text>
-              <TextInput
-                value={changeEmail}
-                onChangeText={setChangeEmail}
-                placeholder="nama@email.com"
-                placeholderTextColor={theme.colors.textMuted}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                style={[
-                  styles.modalInput,
-                  {
-                    backgroundColor: theme.colors.surfaceMuted,
-                    color: theme.colors.textPrimary,
-                  },
-                ]}
-              />
-
-              <Text style={[styles.label, { color: theme.colors.textPrimary }]}>
-                {t.auth.currentPassword}
-              </Text>
-              <TextInput
-                value={currentPasswordInput}
-                onChangeText={setCurrentPasswordInput}
-                placeholder="••••••••"
-                placeholderTextColor={theme.colors.textMuted}
-                secureTextEntry
-                style={[
-                  styles.modalInput,
-                  {
-                    backgroundColor: theme.colors.surfaceMuted,
-                    color: theme.colors.textPrimary,
-                  },
-                ]}
-              />
-
-              <Text style={[styles.label, { color: theme.colors.textPrimary }]}>
-                {t.auth.newPasswordPlaceholder}
-              </Text>
-              <TextInput
-                value={changeNewPassword}
-                onChangeText={setChangeNewPassword}
-                placeholder={t.auth.newPasswordPlaceholder}
-                placeholderTextColor={theme.colors.textMuted}
-                secureTextEntry
-                style={[
-                  styles.modalInput,
-                  {
-                    backgroundColor: theme.colors.surfaceMuted,
-                    color: theme.colors.textPrimary,
-                  },
-                ]}
-              />
-
-              <Text style={[styles.label, { color: theme.colors.textPrimary }]}>
-                {t.auth.confirmPassword}
-              </Text>
-              <TextInput
-                value={changeConfirmPassword}
-                onChangeText={setChangeConfirmPassword}
-                placeholder={t.auth.confirmPasswordPlaceholder}
-                placeholderTextColor={theme.colors.textMuted}
-                secureTextEntry
-                style={[
-                  styles.modalInput,
-                  {
-                    backgroundColor: theme.colors.surfaceMuted,
-                    color: theme.colors.textPrimary,
-                  },
-                ]}
-              />
-
-              <Text style={[styles.ruleHintText, { color: theme.colors.textMuted }]}>
-                {t.auth.passwordRuleHint}
-              </Text>
-
-              <ScalePressable
-                onPress={handleChangePassword}
-                disabled={changePwdLoading}
-                style={[
-                  styles.primaryButton,
-                  {
-                    backgroundColor: theme.colors.primary,
-                    marginTop: 10,
-                    opacity: changePwdLoading ? 0.7 : 1,
-                  },
-                ]}
-              >
-                {changePwdLoading ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.primaryButtonText}>
-                    {t.auth.changePasswordBtn}
-                  </Text>
-                )}
-              </ScalePressable>
-            </View>
-          ) : null}
-        </Animated.View>
-      ) : null}
 
       {/* Security Footer */}
       <View style={styles.securityFooterRow}>
@@ -1264,48 +1034,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontFamily: FONT_FAMILIES.medium,
     marginTop: 5,
-  },
-  changePwdCard: {
-    width: '100%',
-    maxWidth: 390,
-    borderRadius: 20,
-    borderWidth: 1,
-    padding: 16,
-    marginTop: 14,
-  },
-  changePwdHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  changePwdTitleRow: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  changePwdIconBox: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  changePwdTitle: {
-    fontSize: 14,
-    fontFamily: FONT_FAMILIES.extrabold,
-  },
-  changePwdSubtitle: {
-    fontSize: 11.5,
-    fontFamily: FONT_FAMILIES.regular,
-    marginTop: 1,
-  },
-  changePwdForm: {
-    marginTop: 14,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(148,163,184,0.2)',
   },
   optionalOtpLink: {
     marginBottom: 10,
