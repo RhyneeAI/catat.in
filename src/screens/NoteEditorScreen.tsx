@@ -262,30 +262,36 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
     }
   }, []);
 
-  const handleToggleChecklistItem = (blockId: string, itemId: string) => {
-    const next = toggleChecklistItemInBlocks(blocks, blockId, itemId);
-    pushBlocksWithHistory(next);
-  };
+  const handleToggleChecklistItem = useCallback(
+    (blockId: string, itemId: string) => {
+      const next = toggleChecklistItemInBlocks(blocks, blockId, itemId);
+      pushBlocksWithHistory(next);
+    },
+    [blocks, pushBlocksWithHistory]
+  );
 
-  const handleAddChecklistItem = (blockId: string) => {
-    const next = updateBlockInNote(blocks, blockId, (block) => {
-      if (block.type !== 'checklist') {
-        return block;
-      }
-      return {
-        ...block,
-        items: [
-          ...block.items,
-          {
-            id: `chk-${Date.now()}`,
-            text: 'Item checklist baru',
-            checked: false,
-          },
-        ],
-      };
-    });
-    pushBlocksWithHistory(next);
-  };
+  const handleAddChecklistItem = useCallback(
+    (blockId: string) => {
+      const next = updateBlockInNote(blocks, blockId, (block) => {
+        if (block.type !== 'checklist') {
+          return block;
+        }
+        return {
+          ...block,
+          items: [
+            ...block.items,
+            {
+              id: `chk-${Date.now()}`,
+              text: 'Item checklist baru',
+              checked: false,
+            },
+          ],
+        };
+      });
+      pushBlocksWithHistory(next);
+    },
+    [blocks, pushBlocksWithHistory]
+  );
 
   const handleAddBlock = (
     type: 'paragraph' | 'checklist' | 'callout' | 'lead' | 'heading'
@@ -502,6 +508,483 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
     });
     scheduleSaveAfterEdit({ blocks: nextBlocks });
   };
+
+  const handleDragEnd = useCallback(
+    ({ data }: { data: NoteBlock[] }) => pushBlocksWithHistory(data),
+    [pushBlocksWithHistory]
+  );
+
+  const renderBlockItem = useCallback<SortableGridRenderItem<NoteBlock>>(
+    ({ item: block }) => {
+      let innerContent: React.ReactNode;
+
+      if (block.type === 'lead') {
+        innerContent = (
+          <View
+            style={[
+              styles.leadCard,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            <View style={styles.leadHeaderRow}>
+              <FontAwesome5
+                name="flag"
+                size={12}
+                color={theme.colors.primaryDeep}
+                style={{ marginRight: 7 }}
+              />
+              <TextInput
+                value={block.title}
+                onChangeText={(txt) =>
+                  pushBlocksWithHistory(
+                    updateBlockInNote(blocks, block.id, (b) =>
+                      b.type === 'lead' ? { ...b, title: txt } : b
+                    )
+                  )
+                }
+                style={[
+                  styles.leadTitleInput,
+                  { color: theme.colors.primaryDeep },
+                ]}
+              />
+            </View>
+            <TextInput
+              value={block.content}
+              onChangeText={(txt) =>
+                pushBlocksWithHistory(
+                  updateBlockInNote(blocks, block.id, (b) =>
+                    b.type === 'lead' ? { ...b, content: txt } : b
+                  )
+                )
+              }
+              multiline
+              style={[
+                styles.leadBodyInput,
+                { color: theme.colors.textSecondary },
+              ]}
+            />
+          </View>
+        );
+      } else if (block.type === 'callout') {
+        innerContent = (
+          <View
+            style={[
+              styles.calloutCard,
+              { backgroundColor: theme.colors.calloutBackground },
+            ]}
+          >
+            <View
+              style={[
+                styles.calloutIconBox,
+                { backgroundColor: theme.colors.surface },
+              ]}
+            >
+              <FontAwesome5
+                name="lightbulb"
+                size={14}
+                color={theme.colors.primaryDeep}
+              />
+            </View>
+            <View style={styles.calloutContentCol}>
+              <TextInput
+                value={block.title}
+                onChangeText={(txt) =>
+                  pushBlocksWithHistory(
+                    updateBlockInNote(blocks, block.id, (b) =>
+                      b.type === 'callout' ? { ...b, title: txt } : b
+                    )
+                  )
+                }
+                style={[
+                  styles.calloutTitleInput,
+                  { color: theme.colors.textPrimary },
+                ]}
+              />
+              <TextInput
+                value={block.content}
+                onChangeText={(txt) =>
+                  pushBlocksWithHistory(
+                    updateBlockInNote(blocks, block.id, (b) =>
+                      b.type === 'callout' ? { ...b, content: txt } : b
+                    )
+                  )
+                }
+                multiline
+                style={[
+                  styles.calloutBodyInput,
+                  { color: theme.colors.textSecondary },
+                ]}
+              />
+            </View>
+          </View>
+        );
+      } else if (block.type === 'checklist') {
+        const progress = getChecklistProgress(block as ChecklistBlock, language);
+        innerContent = (
+          <View style={styles.checklistSection}>
+            <View style={styles.checklistHeaderRow}>
+              <TextInput
+                value={block.title || 'Milestone Progress'}
+                onChangeText={(txt) =>
+                  pushBlocksWithHistory(
+                    updateBlockInNote(blocks, block.id, (b) =>
+                      b.type === 'checklist' ? { ...b, title: txt } : b
+                    )
+                  )
+                }
+                style={[
+                  styles.checklistSectionTitle,
+                  { color: theme.colors.textPrimary },
+                ]}
+              />
+              <Text
+                style={[
+                  styles.checklistProgressText,
+                  { color: theme.colors.primaryDeep },
+                ]}
+              >
+                {progress.label}
+              </Text>
+            </View>
+
+            {block.items.map((item) => (
+              <View
+                key={item.id}
+                style={[
+                  styles.checklistItemCard,
+                  {
+                    backgroundColor: theme.colors.surface,
+                    borderColor: theme.colors.border,
+                  },
+                ]}
+              >
+                <Pressable
+                  onPress={() => handleToggleChecklistItem(block.id, item.id)}
+                  style={[
+                    styles.checklistBox,
+                    {
+                      backgroundColor: item.checked
+                        ? theme.colors.primary
+                        : theme.colors.surfaceMuted,
+                    },
+                  ]}
+                >
+                  {item.checked ? (
+                    <Feather name="check" size={12} color="#FFFFFF" />
+                  ) : null}
+                </Pressable>
+                <TextInput
+                  value={item.text}
+                  onChangeText={(txt) =>
+                    pushBlocksWithHistory(
+                      updateBlockInNote(blocks, block.id, (b) => {
+                        if (b.type !== 'checklist') return b;
+                        return {
+                          ...b,
+                          items: b.items.map((it) =>
+                            it.id === item.id ? { ...it, text: txt } : it
+                          ),
+                        };
+                      })
+                    )
+                  }
+                  style={[
+                    styles.checklistItemInput,
+                    {
+                      color: item.checked
+                        ? theme.colors.textMuted
+                        : theme.colors.textPrimary,
+                      textDecorationLine: item.checked
+                        ? 'line-through'
+                        : 'none',
+                    },
+                  ]}
+                />
+              </View>
+            ))}
+
+            <Pressable
+              onPress={() => handleAddChecklistItem(block.id)}
+              style={styles.addChecklistItemBtn}
+            >
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontFamily: FONT_FAMILIES.bold,
+                  color: theme.colors.primaryDeep,
+                }}
+              >
+                {t.editor.addChecklistItem}
+              </Text>
+            </Pressable>
+          </View>
+        );
+      } else if (block.type === 'image') {
+        const hasLoadError = Boolean(failedImages[block.id]);
+        innerContent = (
+          <View style={styles.imageSection}>
+            <View style={styles.imageHeaderRow}>
+              <Text
+                style={[
+                  styles.imageLabelText,
+                  { color: theme.colors.textMuted },
+                ]}
+              >
+                {block.label || 'Lampiran Gambar'}
+              </Text>
+              <Pressable
+                onPress={() => setPreviewImageUrl(block.url)}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                <Feather
+                  name="external-link"
+                  size={11}
+                  color={theme.colors.primaryDeep}
+                />
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontFamily: FONT_FAMILIES.bold,
+                    color: theme.colors.primaryDeep,
+                  }}
+                >
+                  {t.editor.openFull}
+                </Text>
+              </Pressable>
+            </View>
+
+            <Pressable
+              onPress={() => setPreviewImageUrl(block.url)}
+              style={[
+                styles.imageCard,
+                { backgroundColor: theme.colors.surfaceMuted },
+              ]}
+            >
+              {hasLoadError ? (
+                <View style={styles.imageFallbackBox}>
+                  <Text
+                    style={{
+                      color: theme.colors.danger,
+                      fontSize: 12,
+                      fontFamily: FONT_FAMILIES.bold,
+                      marginBottom: 4,
+                    }}
+                  >
+                    {t.editor.imageFailed}
+                  </Text>
+                  <Text
+                    style={{
+                      color: theme.colors.textMuted,
+                      fontSize: 11,
+                      textAlign: 'center',
+                    }}
+                  >
+                    {block.filename}
+                  </Text>
+                </View>
+              ) : (
+                <Image
+                  source={{ uri: block.url }}
+                  style={styles.attachmentImage}
+                  resizeMode="cover"
+                  onError={() =>
+                    setFailedImages((prev) => ({
+                      ...prev,
+                      [block.id]: true,
+                    }))
+                  }
+                />
+              )}
+              <View style={styles.imageFilenameOverlay}>
+                <Feather
+                  name="image"
+                  size={11}
+                  color="#FFFFFF"
+                  style={{ marginRight: 5 }}
+                />
+                <Text style={styles.imageFilenameText}>{block.filename}</Text>
+              </View>
+            </Pressable>
+          </View>
+        );
+      } else if (block.type === 'heading') {
+        const hBlock = block as HeadingBlock;
+        innerContent = (
+          <TextInput
+            value={hBlock.content}
+            onSelectionChange={(e) => {
+              activeSelectionRef.current = {
+                blockId: block.id,
+                ...e.nativeEvent.selection,
+              };
+            }}
+            onChangeText={(txt) =>
+              pushBlocksWithHistory(
+                updateBlockInNote(blocks, block.id, (b) =>
+                  b.type === 'heading' ? { ...b, content: txt } : b
+                )
+              )
+            }
+            placeholder={t.editor.headingPlaceholder}
+            placeholderTextColor={theme.colors.textMuted}
+            style={[
+              styles.headingBlockInput,
+              { color: hBlock.textColor || theme.colors.textPrimary },
+            ]}
+          />
+        );
+      } else {
+        const pBlock = block as ParagraphBlock;
+        const hasSpans =
+          Array.isArray(pBlock.spans) && pBlock.spans.length > 0;
+        const baseStyle = [
+          styles.paragraphBlockInput,
+          {
+            color: pBlock.textColor || theme.colors.textSecondary,
+            fontWeight: pBlock.format?.bold
+              ? ('700' as const)
+              : ('400' as const),
+            fontStyle: pBlock.format?.italic
+              ? ('italic' as const)
+              : ('normal' as const),
+            textDecorationLine: pBlock.format?.underline
+              ? ('underline' as const)
+              : ('none' as const),
+          },
+        ];
+
+        if (hasSpans && pBlock.content.length > 0) {
+          const segments = buildColoredTextSegments(
+            pBlock.content,
+            pBlock.spans
+          );
+          innerContent = (
+            <TextInput
+              onSelectionChange={(e) => {
+                activeSelectionRef.current = {
+                  blockId: block.id,
+                  ...e.nativeEvent.selection,
+                };
+              }}
+              onChangeText={(txt) =>
+                pushBlocksWithHistory(
+                  updateBlockInNote(blocks, block.id, (b) => {
+                    if (b.type !== 'paragraph') return b;
+                    return {
+                      ...b,
+                      content: txt,
+                      spans: adjustSpansForTextEdit(b.spans, b.content, txt),
+                    };
+                  })
+                )
+              }
+              placeholder={t.editor.paragraphPlaceholder}
+              placeholderTextColor={theme.colors.textMuted}
+              multiline
+              style={baseStyle}
+            >
+              {segments.map((seg, segIdx) => (
+                <Text
+                  key={segIdx}
+                  style={seg.color ? { color: seg.color } : undefined}
+                >
+                  {seg.text}
+                </Text>
+              ))}
+            </TextInput>
+          );
+        } else {
+          innerContent = (
+            <TextInput
+              value={pBlock.content}
+              onSelectionChange={(e) => {
+                activeSelectionRef.current = {
+                  blockId: block.id,
+                  ...e.nativeEvent.selection,
+                };
+              }}
+              onChangeText={(txt) =>
+                pushBlocksWithHistory(
+                  updateBlockInNote(blocks, block.id, (b) =>
+                    b.type === 'paragraph' ? { ...b, content: txt } : b
+                  )
+                )
+              }
+              placeholder={t.editor.paragraphPlaceholder}
+              placeholderTextColor={theme.colors.textMuted}
+              multiline
+              style={baseStyle}
+            />
+          );
+        }
+      }
+
+      return (
+        <View style={styles.sortableSectionCard}>
+          <View
+            style={[
+              styles.blockReorderHeader,
+              { backgroundColor: theme.colors.surfaceMuted },
+            ]}
+          >
+            <Sortable.Handle>
+              <View style={styles.dragHandleArea}>
+                <Feather
+                  name="menu"
+                  size={12}
+                  color={theme.colors.primaryDeep}
+                  style={{ marginRight: 6 }}
+                />
+                <Text
+                  style={[
+                    styles.dragHandleIcon,
+                    { color: theme.colors.primaryDeep },
+                  ]}
+                >
+                  {t.editor.blockTypes[block.type] ||
+                    BLOCK_TYPE_LABELS[block.type]}
+                </Text>
+              </View>
+            </Sortable.Handle>
+
+            <Pressable
+              onPress={() =>
+                pushBlocksWithHistory(removeBlockFromNote(blocks, block.id))
+              }
+              hitSlop={8}
+              style={styles.removeBlockBtn}
+            >
+              <Feather name="x" size={14} color={theme.colors.textMuted} />
+            </Pressable>
+          </View>
+
+          {innerContent}
+        </View>
+      );
+    },
+    [
+      blocks,
+      failedImages,
+      handleAddChecklistItem,
+      handleToggleChecklistItem,
+      language,
+      pushBlocksWithHistory,
+      t.editor.addChecklistItem,
+      t.editor.blockTypes,
+      t.editor.headingPlaceholder,
+      t.editor.imageFailed,
+      t.editor.openFull,
+      t.editor.paragraphPlaceholder,
+      theme.colors,
+    ]
+  );
 
   const editorCanvasBg = resolveNoteCardBackground(colorTint, mode);
   const editedTimeStr = new Date(note.updated_at).toLocaleTimeString('id-ID', {
@@ -800,502 +1283,8 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
             scrollableRef={scrollableRef}
             rowGap={10}
             onDragStart={handleDragStart}
-            onDragEnd={useCallback(
-              ({ data }: { data: NoteBlock[] }) => pushBlocksWithHistory(data),
-              [pushBlocksWithHistory]
-            )}
-            renderItem={useCallback<SortableGridRenderItem<NoteBlock>>(
-              ({ item: block }) => {
-                let innerContent: React.ReactNode;
-
-                if (block.type === 'lead') {
-                  innerContent = (
-                    <View
-                      style={[
-                        styles.leadCard,
-                        {
-                          backgroundColor: theme.colors.surface,
-                          borderColor: theme.colors.border,
-                        },
-                      ]}
-                    >
-                      <View style={styles.leadHeaderRow}>
-                        <FontAwesome5
-                          name="flag"
-                          size={12}
-                          color={theme.colors.primaryDeep}
-                          style={{ marginRight: 7 }}
-                        />
-                        <TextInput
-                          value={block.title}
-                          onChangeText={(txt) =>
-                            pushBlocksWithHistory(
-                              updateBlockInNote(blocks, block.id, (b) =>
-                                b.type === 'lead' ? { ...b, title: txt } : b
-                              )
-                            )
-                          }
-                          style={[
-                            styles.leadTitleInput,
-                            { color: theme.colors.primaryDeep },
-                          ]}
-                        />
-                      </View>
-                      <TextInput
-                        value={block.content}
-                        onChangeText={(txt) =>
-                          pushBlocksWithHistory(
-                            updateBlockInNote(blocks, block.id, (b) =>
-                              b.type === 'lead' ? { ...b, content: txt } : b
-                            )
-                          )
-                        }
-                        multiline
-                        style={[
-                          styles.leadBodyInput,
-                          { color: theme.colors.textSecondary },
-                        ]}
-                      />
-                    </View>
-                  );
-                } else if (block.type === 'callout') {
-                  innerContent = (
-                    <View
-                      style={[
-                        styles.calloutCard,
-                        { backgroundColor: theme.colors.calloutBackground },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.calloutIconBox,
-                          { backgroundColor: theme.colors.surface },
-                        ]}
-                      >
-                        <FontAwesome5
-                          name="lightbulb"
-                          size={14}
-                          color={theme.colors.primaryDeep}
-                        />
-                      </View>
-                      <View style={styles.calloutContentCol}>
-                        <TextInput
-                          value={block.title}
-                          onChangeText={(txt) =>
-                            pushBlocksWithHistory(
-                              updateBlockInNote(blocks, block.id, (b) =>
-                                b.type === 'callout' ? { ...b, title: txt } : b
-                              )
-                            )
-                          }
-                          style={[
-                            styles.calloutTitleInput,
-                            { color: theme.colors.textPrimary },
-                          ]}
-                        />
-                        <TextInput
-                          value={block.content}
-                          onChangeText={(txt) =>
-                            pushBlocksWithHistory(
-                              updateBlockInNote(blocks, block.id, (b) =>
-                                b.type === 'callout'
-                                  ? { ...b, content: txt }
-                                  : b
-                              )
-                            )
-                          }
-                          multiline
-                          style={[
-                            styles.calloutBodyInput,
-                            { color: theme.colors.textSecondary },
-                          ]}
-                        />
-                      </View>
-                    </View>
-                  );
-                } else if (block.type === 'checklist') {
-                  const progress = getChecklistProgress(
-                    block as ChecklistBlock,
-                    language
-                  );
-                  innerContent = (
-                    <View style={styles.checklistSection}>
-                      <View style={styles.checklistHeaderRow}>
-                        <TextInput
-                          value={block.title || 'Milestone Progress'}
-                          onChangeText={(txt) =>
-                            pushBlocksWithHistory(
-                              updateBlockInNote(blocks, block.id, (b) =>
-                                b.type === 'checklist'
-                                  ? { ...b, title: txt }
-                                  : b
-                              )
-                            )
-                          }
-                          style={[
-                            styles.checklistSectionTitle,
-                            { color: theme.colors.textPrimary },
-                          ]}
-                        />
-                        <Text
-                          style={[
-                            styles.checklistProgressText,
-                            { color: theme.colors.primaryDeep },
-                          ]}
-                        >
-                          {progress.label}
-                        </Text>
-                      </View>
-
-                      {block.items.map((item) => (
-                        <View
-                          key={item.id}
-                          style={[
-                            styles.checklistItemCard,
-                            {
-                              backgroundColor: theme.colors.surface,
-                              borderColor: theme.colors.border,
-                            },
-                          ]}
-                        >
-                          <Pressable
-                            onPress={() =>
-                              handleToggleChecklistItem(block.id, item.id)
-                            }
-                            style={[
-                              styles.checklistBox,
-                              {
-                                backgroundColor: item.checked
-                                  ? theme.colors.primary
-                                  : theme.colors.surfaceMuted,
-                              },
-                            ]}
-                          >
-                            {item.checked ? (
-                              <Feather name="check" size={12} color="#FFFFFF" />
-                            ) : null}
-                          </Pressable>
-                          <TextInput
-                            value={item.text}
-                            onChangeText={(txt) =>
-                              pushBlocksWithHistory(
-                                updateBlockInNote(blocks, block.id, (b) => {
-                                  if (b.type !== 'checklist') return b;
-                                  return {
-                                    ...b,
-                                    items: b.items.map((it) =>
-                                      it.id === item.id
-                                        ? { ...it, text: txt }
-                                        : it
-                                    ),
-                                  };
-                                })
-                              )
-                            }
-                            style={[
-                              styles.checklistItemInput,
-                              {
-                                color: item.checked
-                                  ? theme.colors.textMuted
-                                  : theme.colors.textPrimary,
-                                textDecorationLine: item.checked
-                                  ? 'line-through'
-                                  : 'none',
-                              },
-                            ]}
-                          />
-                        </View>
-                      ))}
-
-                      <Pressable
-                        onPress={() => handleAddChecklistItem(block.id)}
-                        style={styles.addChecklistItemBtn}
-                      >
-                        <Text
-                          style={{
-                            fontSize: 12,
-                            fontFamily: FONT_FAMILIES.bold,
-                            color: theme.colors.primaryDeep,
-                          }}
-                        >
-                          {t.editor.addChecklistItem}
-                        </Text>
-                      </Pressable>
-                    </View>
-                  );
-                } else if (block.type === 'image') {
-                  const hasLoadError = Boolean(failedImages[block.id]);
-                  innerContent = (
-                    <View style={styles.imageSection}>
-                      <View style={styles.imageHeaderRow}>
-                        <Text
-                          style={[
-                            styles.imageLabelText,
-                            { color: theme.colors.textMuted },
-                          ]}
-                        >
-                          {block.label || 'Lampiran Gambar'}
-                        </Text>
-                        <Pressable
-                          onPress={() => setPreviewImageUrl(block.url)}
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 4,
-                          }}
-                        >
-                          <Feather
-                            name="external-link"
-                            size={11}
-                            color={theme.colors.primaryDeep}
-                          />
-                          <Text
-                            style={{
-                              fontSize: 11,
-                              fontFamily: FONT_FAMILIES.bold,
-                              color: theme.colors.primaryDeep,
-                            }}
-                          >
-                            {t.editor.openFull}
-                          </Text>
-                        </Pressable>
-                      </View>
-
-                      <Pressable
-                        onPress={() => setPreviewImageUrl(block.url)}
-                        style={[
-                          styles.imageCard,
-                          { backgroundColor: theme.colors.surfaceMuted },
-                        ]}
-                      >
-                        {hasLoadError ? (
-                          <View style={styles.imageFallbackBox}>
-                            <Text
-                              style={{
-                                color: theme.colors.danger,
-                                fontSize: 12,
-                                fontFamily: FONT_FAMILIES.bold,
-                                marginBottom: 4,
-                              }}
-                            >
-                              {t.editor.imageFailed}
-                            </Text>
-                            <Text
-                              style={{
-                                color: theme.colors.textMuted,
-                                fontSize: 11,
-                                textAlign: 'center',
-                              }}
-                            >
-                              {block.filename}
-                            </Text>
-                          </View>
-                        ) : (
-                          <Image
-                            source={{ uri: block.url }}
-                            style={styles.attachmentImage}
-                            resizeMode="cover"
-                            onError={() =>
-                              setFailedImages((prev) => ({
-                                ...prev,
-                                [block.id]: true,
-                              }))
-                            }
-                          />
-                        )}
-                        <View style={styles.imageFilenameOverlay}>
-                          <Feather
-                            name="image"
-                            size={11}
-                            color="#FFFFFF"
-                            style={{ marginRight: 5 }}
-                          />
-                          <Text style={styles.imageFilenameText}>
-                            {block.filename}
-                          </Text>
-                        </View>
-                      </Pressable>
-                    </View>
-                  );
-                } else if (block.type === 'heading') {
-                  const hBlock = block as HeadingBlock;
-                  innerContent = (
-                    <TextInput
-                      value={hBlock.content}
-                      onSelectionChange={(e) => {
-                        activeSelectionRef.current = {
-                          blockId: block.id,
-                          ...e.nativeEvent.selection,
-                        };
-                      }}
-                      onChangeText={(txt) =>
-                        pushBlocksWithHistory(
-                          updateBlockInNote(blocks, block.id, (b) =>
-                            b.type === 'heading' ? { ...b, content: txt } : b
-                          )
-                        )
-                      }
-                      placeholder={t.editor.headingPlaceholder}
-                      placeholderTextColor={theme.colors.textMuted}
-                      style={[
-                        styles.headingBlockInput,
-                        { color: hBlock.textColor || theme.colors.textPrimary },
-                      ]}
-                    />
-                  );
-                } else {
-                  const pBlock = block as ParagraphBlock;
-                  const hasSpans =
-                    Array.isArray(pBlock.spans) && pBlock.spans.length > 0;
-                  const baseStyle = [
-                    styles.paragraphBlockInput,
-                    {
-                      color: pBlock.textColor || theme.colors.textSecondary,
-                      fontWeight: pBlock.format?.bold ? ('700' as const) : ('400' as const),
-                      fontStyle: pBlock.format?.italic ? ('italic' as const) : ('normal' as const),
-                      textDecorationLine: pBlock.format?.underline
-                        ? ('underline' as const)
-                        : ('none' as const),
-                    },
-                  ];
-
-                  if (hasSpans && pBlock.content.length > 0) {
-                    const segments = buildColoredTextSegments(
-                      pBlock.content,
-                      pBlock.spans
-                    );
-                    innerContent = (
-                      <TextInput
-                        onSelectionChange={(e) => {
-                          activeSelectionRef.current = {
-                            blockId: block.id,
-                            ...e.nativeEvent.selection,
-                          };
-                        }}
-                        onChangeText={(txt) =>
-                          pushBlocksWithHistory(
-                            updateBlockInNote(blocks, block.id, (b) => {
-                              if (b.type !== 'paragraph') return b;
-                              return {
-                                ...b,
-                                content: txt,
-                                spans: adjustSpansForTextEdit(
-                                  b.spans,
-                                  b.content,
-                                  txt
-                                ),
-                              };
-                            })
-                          )
-                        }
-                        placeholder={t.editor.paragraphPlaceholder}
-                        placeholderTextColor={theme.colors.textMuted}
-                        multiline
-                        style={baseStyle}
-                      >
-                        {segments.map((seg, segIdx) => (
-                          <Text
-                            key={segIdx}
-                            style={
-                              seg.color ? { color: seg.color } : undefined
-                            }
-                          >
-                            {seg.text}
-                          </Text>
-                        ))}
-                      </TextInput>
-                    );
-                  } else {
-                    innerContent = (
-                      <TextInput
-                        value={pBlock.content}
-                        onSelectionChange={(e) => {
-                          activeSelectionRef.current = {
-                            blockId: block.id,
-                            ...e.nativeEvent.selection,
-                          };
-                        }}
-                        onChangeText={(txt) =>
-                          pushBlocksWithHistory(
-                            updateBlockInNote(blocks, block.id, (b) =>
-                              b.type === 'paragraph'
-                                ? { ...b, content: txt }
-                                : b
-                            )
-                          )
-                        }
-                        placeholder={t.editor.paragraphPlaceholder}
-                        placeholderTextColor={theme.colors.textMuted}
-                        multiline
-                        style={baseStyle}
-                      />
-                    );
-                  }
-                }
-
-                return (
-                  <View style={styles.sortableSectionCard}>
-                    <View
-                      style={[
-                        styles.blockReorderHeader,
-                        { backgroundColor: theme.colors.surfaceMuted },
-                      ]}
-                    >
-                      <Sortable.Handle>
-                        <View style={styles.dragHandleArea}>
-                          <Feather
-                            name="menu"
-                            size={12}
-                            color={theme.colors.primaryDeep}
-                            style={{ marginRight: 6 }}
-                          />
-                          <Text
-                            style={[
-                              styles.dragHandleIcon,
-                              { color: theme.colors.primaryDeep },
-                            ]}
-                          >
-                            {t.editor.blockTypes[block.type] ||
-                              BLOCK_TYPE_LABELS[block.type]}
-                          </Text>
-                        </View>
-                      </Sortable.Handle>
-
-                      <Pressable
-                        onPress={() =>
-                          pushBlocksWithHistory(
-                            removeBlockFromNote(blocks, block.id)
-                          )
-                        }
-                        hitSlop={8}
-                        style={styles.removeBlockBtn}
-                      >
-                        <Feather
-                          name="x"
-                          size={14}
-                          color={theme.colors.textMuted}
-                        />
-                      </Pressable>
-                    </View>
-
-                    {innerContent}
-                  </View>
-                );
-              },
-              [
-                blocks,
-                failedImages,
-                language,
-                t.editor.addChecklistItem,
-                t.editor.blockTypes,
-                t.editor.headingPlaceholder,
-                t.editor.imageFailed,
-                t.editor.openFull,
-                t.editor.paragraphPlaceholder,
-                theme.colors,
-                pushBlocksWithHistory,
-              ]
-            )}
+            onDragEnd={handleDragEnd}
+            renderItem={renderBlockItem}
           />
         )}
       </Animated.ScrollView>
