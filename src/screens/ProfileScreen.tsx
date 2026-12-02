@@ -13,7 +13,6 @@ import {
 } from 'react-native';
 import { Feather, FontAwesome5 } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import * as WebBrowser from 'expo-web-browser';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { ScalePressable } from '../components/ScalePressable';
 import { useLanguage } from '../context/LanguageContext';
@@ -21,7 +20,7 @@ import { useTheme } from '../context/ThemeContext';
 import {
   fetchCurrentAuthStatus,
   getAuthRedirectUrl,
-  handleAuthDeepLink,
+  launchOAuthFlow,
   linkGoogleAccount,
   requestEmailChange,
   updateRecoveredPassword,
@@ -255,13 +254,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       const redirectTo = getAuthRedirectUrl();
       const data = await linkGoogleAccount(redirectTo);
       if (data?.url) {
-        const result = await WebBrowser.openAuthSessionAsync(
-          data.url,
-          redirectTo
-        );
-        if (result.type === 'success' && result.url) {
-          await handleAuthDeepLink(result.url);
-        }
+        await launchOAuthFlow(data.url, redirectTo);
       }
       await fetchAuthStatusInternal({ showGoogleSpinner: false });
     } catch (err: unknown) {

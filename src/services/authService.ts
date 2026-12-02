@@ -298,7 +298,38 @@ export async function handleAuthDeepLink(
   return { handled: false, isRecovery };
 }
 
-export function getAuthRedirectUrl(linkingUri?: string): string {
+export function getAuthRedirectUrl(
+  linkingUri?: string,
+  webOrigin?: string
+): string {
+  if (linkingUri) {
+    const cleanExplicit = linkingUri.replace(/\/+$/, '');
+    if (cleanExplicit.startsWith('http://') || cleanExplicit.startsWith('https://')) {
+      return cleanExplicit;
+    }
+    if (cleanExplicit.startsWith('exp://') || cleanExplicit.startsWith('exps://')) {
+      return cleanExplicit.includes('/--')
+        ? `${cleanExplicit}/auth/callback`
+        : `${cleanExplicit}/--/auth/callback`;
+    }
+    if (cleanExplicit.startsWith('catatin://')) {
+      return 'catatin://auth/callback';
+    }
+  }
+
+  const browserOrigin =
+    webOrigin ??
+    (typeof window !== 'undefined' && typeof document !== 'undefined'
+      ? window.location?.origin
+      : undefined);
+
+  if (
+    browserOrigin &&
+    (browserOrigin.startsWith('http://') || browserOrigin.startsWith('https://'))
+  ) {
+    return browserOrigin.replace(/\/+$/, '');
+  }
+
   let uri = linkingUri;
   if (!uri) {
     try {
@@ -315,7 +346,38 @@ export function getAuthRedirectUrl(linkingUri?: string): string {
       ? `${clean}/auth/callback`
       : `${clean}/--/auth/callback`;
   }
+  if (uri && (uri.startsWith('http://') || uri.startsWith('https://'))) {
+    return uri.replace(/\/+$/, '');
+  }
   return 'catatin://auth/callback';
+}
+
+export async function launchOAuthFlow(
+  url: string,
+  redirectTo: string,
+  webRedirector?: (targetUrl: string) => void
+): Promise<{ handled: boolean; isRecovery: boolean }> {
+  const isBrowser =
+    typeof window !== 'undefined' &&
+    typeof document !== 'undefined' &&
+    typeof window.location?.assign === 'function';
+
+  if (webRedirector) {
+    webRedirector(url);
+    return { handled: false, isRecovery: false };
+  }
+  if (isBrowser) {
+    window.location.assign(url);
+    return { handled: false, isRecovery: false };
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const WebBrowser = require('expo-web-browser');
+  const result = await WebBrowser.openAuthSessionAsync(url, redirectTo);
+  if (result.type === 'success' && result.url) {
+    return handleAuthDeepLink(result.url);
+  }
+  return { handled: false, isRecovery: false };
 }
 
 export async function signInWithGoogleOAuth(

@@ -11,14 +11,13 @@ import {
 } from 'react-native';
 import { Feather, FontAwesome5 } from '@expo/vector-icons';
 import Animated, { FadeInDown } from 'react-native-reanimated';
-import * as WebBrowser from 'expo-web-browser';
 import { ScalePressable } from '../components/ScalePressable';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import {
   AuthTabMode,
   getAuthRedirectUrl,
-  handleAuthDeepLink,
+  launchOAuthFlow,
   requestPasswordResetOtp,
   signInWithEmail,
   signInWithGoogleOAuth,
@@ -96,15 +95,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
       const redirectTo = getAuthRedirectUrl();
       const data = await signInWithGoogleOAuth(redirectTo);
       if (data?.url) {
-        const result = await WebBrowser.openAuthSessionAsync(
-          data.url,
-          redirectTo
-        );
-        if (result.type === 'success' && result.url) {
-          const parsed = await handleAuthDeepLink(result.url);
-          if (parsed.handled) {
-            onAuthenticated();
-          }
+        const parsed = await launchOAuthFlow(data.url, redirectTo);
+        if (parsed.handled) {
+          onAuthenticated();
         }
       }
     } catch (err: unknown) {

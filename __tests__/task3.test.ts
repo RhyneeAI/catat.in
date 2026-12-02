@@ -5,6 +5,7 @@ import {
   fetchUserProfile,
   getAuthRedirectUrl,
   handleAuthDeepLink,
+  launchOAuthFlow,
   requestPasswordResetOtp,
   signInWithEmail,
   signInWithGoogleOAuth,
@@ -210,6 +211,22 @@ describe('Task 3: Authentication, Forgot Password OTP & OAuth Flow', () => {
       'exp://192.168.1.5:8081/--/auth/callback'
     );
     expect(getAuthRedirectUrl('catatin://')).toBe('catatin://auth/callback');
+    expect(getAuthRedirectUrl(undefined, 'http://localhost:3000')).toBe(
+      'http://localhost:3000'
+    );
+    expect(getAuthRedirectUrl('http://localhost:3000/')).toBe(
+      'http://localhost:3000'
+    );
+
+    const webRedirect = jest.fn();
+    await launchOAuthFlow(
+      'https://accounts.google.com/o/oauth2/auth',
+      'http://localhost:3000',
+      webRedirect
+    );
+    expect(webRedirect).toHaveBeenCalledWith(
+      'https://accounts.google.com/o/oauth2/auth'
+    );
   });
 
   test('initiates Google OAuth flow and signs out cleanly', async () => {

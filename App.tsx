@@ -5,6 +5,7 @@ import {
   BackHandler,
   Linking,
   Modal,
+  Platform,
   Pressable,
   StatusBar,
   StyleSheet,
@@ -172,11 +173,26 @@ const MainShell: React.FC = () => {
         if (res.isRecovery) {
           setRecoveryModalVisible(true);
         }
+        if (
+          res.handled &&
+          Platform.OS === 'web' &&
+          typeof window !== 'undefined' &&
+          window.history?.replaceState
+        ) {
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }
       } catch {
         // Ignore non-auth URLs
       }
     };
 
+    if (
+      Platform.OS === 'web' &&
+      typeof window !== 'undefined' &&
+      window.location?.href
+    ) {
+      void processUrl(window.location.href);
+    }
     void Linking.getInitialURL().then(processUrl);
     const linkSub = Linking.addEventListener('url', ({ url }) => {
       void processUrl(url);
