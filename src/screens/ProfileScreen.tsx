@@ -3,7 +3,9 @@ import {
   ActivityIndicator,
   AppState,
   Image,
+  Linking,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Switch,
@@ -251,7 +253,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     setLinkingGoogle(true);
     setEmailNotice(null);
     try {
-      const redirectTo = getAuthRedirectUrl();
+      const initialUrl =
+        Platform.OS === 'web'
+          ? undefined
+          : (await Linking.getInitialURL().catch(() => null)) ?? undefined;
+      const redirectTo = getAuthRedirectUrl(initialUrl);
       const data = await linkGoogleAccount(redirectTo);
       if (data?.url) {
         await launchOAuthFlow(data.url, redirectTo);

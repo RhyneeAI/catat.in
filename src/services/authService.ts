@@ -252,7 +252,11 @@ export interface ParsedAuthDeepLink {
   accessToken: string | null;
   refreshToken: string | null;
   type: string | null;
+  error: string | null;
+  errorDescription: string | null;
 }
+
+const handledAuthUrls = new Set<string>();
 
 export function extractAuthParamsFromUrl(url: string): ParsedAuthDeepLink {
   const queryStart = url.indexOf('?');
@@ -274,6 +278,10 @@ export function extractAuthParamsFromUrl(url: string): ParsedAuthDeepLink {
     refreshToken:
       hashParams.get('refresh_token') ?? queryParams.get('refresh_token'),
     type: hashParams.get('type') ?? queryParams.get('type'),
+    error: hashParams.get('error') ?? queryParams.get('error'),
+    errorDescription:
+      hashParams.get('error_description') ??
+      queryParams.get('error_description'),
   };
 }
 
@@ -284,18 +292,42 @@ export async function handleAuthDeepLink(
   const parsed = extractAuthParamsFromUrl(url);
   const isRecovery = parsed.type === 'recovery';
 
-  if (parsed.code) {
-    await client.auth.exchangeCodeForSession(parsed.code);
+  if (parsed.error || parsed.errorDescription) {
+    throw new Error(parsed.errorDescription || parsed.error || 'OAuth error');
+  }
+
+  if (!parsed.code && !(parsed.accessToken && parsed.refreshToken)) {
+    return { handled: false, isRecovery };
+  }
+
+  if (handledAuthUrls.has(url)) {
     return { handled: true, isRecovery };
   }
-  if (parsed.accessToken && parsed.refreshToken) {
-    await client.auth.setSession({
-      access_token: parsed.accessToken,
-      refresh_token: parsed.refreshToken,
-    });
-    return { handled: true, isRecovery };
+  handledAuthUrls.add(url);
+
+  try {
+    if (parsed.code) {
+      const { error } = await client.auth.exchangeCodeForSession(parsed.code);
+      if (error) {
+        throw new Error(error.message);
+      }
+      return { handled: true, isRecovery };
+    }
+    if (parsed.accessToken && parsed.refreshToken) {
+      const { error } = await client.auth.setSession({
+        access_token: parsed.accessToken,
+        refresh_token: parsed.refreshToken,
+      });
+      if (error) {
+        throw new Error(error.message);
+      }
+      return { handled: true, isRecovery };
+    }
+    return { handled: false, isRecovery };
+  } catch (err) {
+    handledAuthUrls.delete(url);
+    throw err;
   }
-  return { handled: false, isRecovery };
 }
 
 export function getAuthRedirectUrl(
@@ -308,12 +340,8 @@ export function getAuthRedirectUrl(
       return cleanExplicit;
     }
     if (cleanExplicit.startsWith('exp://') || cleanExplicit.startsWith('exps://')) {
-      return cleanExplicit.includes('/--')
-        ? `${cleanExplicit}/auth/callback`
-        : `${cleanExplicit}/--/auth/callback`;
-    }
-    if (cleanExplicit.startsWith('catatin://')) {
-      return 'catatin://auth/callback';
+      const base = cleanExplicit.split('/--')[0];
+      return `${base}/--/auth/callback`;
     }
   }
 
@@ -331,21 +359,41 @@ export function getAuthRedirectUrl(
   }
 
   let uri = linkingUri;
-  if (!uri) {
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const Constants = require('expo-constants').default;
-      uri = Constants?.linkingUri;
-    } catch {
-      uri = undefined;
+  let constantsRef: {
+    linkingUri?: string;
+    executionEnvironment?: string;
+    appOwnership?: string | null;
+    expoGoConfig?: { debuggerHost?: string } | null;
+    expoConfig?: { hostUri?: string } | null;
+  } | null = null;
+
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    constantsRef = require('expo-constants').default ?? null;
+    if (!uri) {
+      uri = constantsRef?.linkingUri;
+    }
+  } catch {
+    constantsRef = null;
+  }
+
+  if (uri && (uri.startsWith('exp://') || uri.startsWith('exps://'))) {
+    const base = uri.replace(/\/+$/, '').split('/--')[0];
+    return `${base}/--/auth/callback`;
+  }
+
+  const isExpoGo =
+    constantsRef?.executionEnvironment === 'storeClient' ||
+    constantsRef?.appOwnership === 'expo';
+  if (isExpoGo) {
+    const host =
+      constantsRef?.expoGoConfig?.debuggerHost ||
+      constantsRef?.expoConfig?.hostUri;
+    if (host) {
+      return `exp://${host.replace(/\/+$/, '')}/--/auth/callback`;
     }
   }
-  if (uri && (uri.startsWith('exp://') || uri.startsWith('exps://'))) {
-    const clean = uri.replace(/\/+$/, '');
-    return clean.includes('/--')
-      ? `${clean}/auth/callback`
-      : `${clean}/--/auth/callback`;
-  }
+
   if (uri && (uri.startsWith('http://') || uri.startsWith('https://'))) {
     return uri.replace(/\/+$/, '');
   }

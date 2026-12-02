@@ -23,6 +23,7 @@ import {
   useFonts,
 } from '@expo-google-fonts/inter';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import * as WebBrowser from 'expo-web-browser';
 import Animated, {
   FadeIn,
   SlideInRight,
@@ -70,6 +71,12 @@ import { getInitials } from './src/services/profileService';
 import { supabase } from './src/services/supabaseClient';
 import { FONT_FAMILIES } from './src/theme/theme';
 import { Category, LayoutMode, Note, UserProfile } from './src/types/models';
+
+try {
+  WebBrowser.maybeCompleteAuthSession();
+} catch {
+  // Ignore when running outside a WebBrowser-capable environment
+}
 
 const MainShell: React.FC = () => {
   const { theme, mode } = useTheme();

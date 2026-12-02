@@ -204,7 +204,25 @@ describe('Task 3: Authentication, Forgot Password OTP & OAuth Flow', () => {
       refresh_token: 'def',
     });
 
+    // Duplicate callback URL should be idempotent and not call setSession twice
+    const dlDup = await handleAuthDeepLink(
+      'catatin://auth/callback#access_token=abc&refresh_token=def&type=recovery',
+      mockClient
+    );
+    expect(dlDup).toEqual({ handled: true, isRecovery: true });
+    expect(mockClient.auth.setSession).toHaveBeenCalledTimes(1);
+
+    await expect(
+      handleAuthDeepLink(
+        'exp://192.168.1.5:8081/--/auth/callback?error=access_denied&error_description=User+cancelled',
+        mockClient
+      )
+    ).rejects.toThrow('User cancelled');
+
     expect(getAuthRedirectUrl('exp://192.168.1.5:8081/--/')).toBe(
+      'exp://192.168.1.5:8081/--/auth/callback'
+    );
+    expect(getAuthRedirectUrl('exp://192.168.1.5:8081/--/auth/callback')).toBe(
       'exp://192.168.1.5:8081/--/auth/callback'
     );
     expect(getAuthRedirectUrl('exp://192.168.1.5:8081')).toBe(

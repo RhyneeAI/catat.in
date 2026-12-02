@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Linking,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -92,7 +94,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
     setErrorMessage(null);
     setLoading(true);
     try {
-      const redirectTo = getAuthRedirectUrl();
+      const initialUrl =
+        Platform.OS === 'web'
+          ? undefined
+          : (await Linking.getInitialURL().catch(() => null)) ?? undefined;
+      const redirectTo = getAuthRedirectUrl(initialUrl);
       const data = await signInWithGoogleOAuth(redirectTo);
       if (data?.url) {
         const parsed = await launchOAuthFlow(data.url, redirectTo);
