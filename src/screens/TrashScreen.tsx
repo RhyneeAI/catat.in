@@ -27,12 +27,14 @@ import {
   summarizeNoteCard,
 } from '../services/notesService';
 import { FONT_FAMILIES, resolveBadgeColors } from '../theme/theme';
-import { Note } from '../types/models';
+import { LayoutMode, Note } from '../types/models';
 import { useSingleFlight } from '../utils/actionGuard';
 
 interface TrashScreenProps {
   trashNotes: Note[];
   isLoading?: boolean;
+  layoutMode?: LayoutMode;
+  onToggleLayoutMode?: () => void;
   onBack: () => void;
   onRestoreNote: (noteId: string) => Promise<void>;
   onPermanentDeleteNote: (note: Note) => Promise<void>;
@@ -45,6 +47,8 @@ interface TrashScreenProps {
 export const TrashScreen: React.FC<TrashScreenProps> = ({
   trashNotes,
   isLoading = false,
+  layoutMode: controlledLayoutMode,
+  onToggleLayoutMode,
   onBack,
   onRestoreNote,
   onPermanentDeleteNote,
@@ -56,6 +60,12 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
   const { theme, mode } = useTheme();
   const { language, t } = useLanguage();
   const singleFlight = useSingleFlight(500);
+  const [localLayoutMode, setLocalLayoutMode] = useState<LayoutMode>('grid');
+  const layoutMode = controlledLayoutMode ?? localLayoutMode;
+  const handleToggleLayout = onToggleLayoutMode
+    ? onToggleLayoutMode
+    : () => setLocalLayoutMode((prev) => (prev === 'grid' ? 'list' : 'grid'));
+  const isGrid = layoutMode === 'grid';
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [visibleCount, setVisibleCount] = useState<number>(DEFAULT_PAGE_SIZE);
   const [pendingDeleteAction, setPendingDeleteAction] = useState<
@@ -154,10 +164,10 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
         scrollEventThrottle={16}
       >
         {isLoading ? (
-          <TrashNotesSkeleton />
+          <TrashNotesSkeleton layoutMode={layoutMode} />
         ) : (
           <>
-            {/* Counter & Kosongkan Row */}
+            {/* Counter, Grid/List Toggle & Empty Trash Row */}
             <View style={styles.headerCounterRow}>
               <View style={styles.rowCenter}>
                 <Feather
@@ -175,30 +185,58 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
                   {trashNotes.length} {t.trash.inTrashSuffix}
                 </Text>
               </View>
-              {trashNotes.length > 0 ? (
+              <View style={styles.headerActionsGroup}>
                 <ScalePressable
-                  onPress={() => setPendingDeleteAction({ type: 'emptyAll' })}
+                  onPress={handleToggleLayout}
                   style={[
-                    styles.emptyTrashBtn,
-                    { backgroundColor: theme.colors.dangerSurface },
+                    styles.layoutToggleBtn,
+                    {
+                      backgroundColor: theme.colors.surfaceMuted,
+                      borderColor: theme.colors.border,
+                    },
                   ]}
                 >
                   <Feather
-                    name="x-square"
-                    size={12}
-                    color={theme.colors.danger}
+                    name={isGrid ? 'grid' : 'list'}
+                    size={13}
+                    color={theme.colors.primaryDeep}
                     style={{ marginRight: 5 }}
                   />
                   <Text
                     style={[
-                      styles.emptyTrashBtnText,
-                      { color: theme.colors.danger },
+                      styles.layoutToggleText,
+                      { color: theme.colors.primaryDeep },
                     ]}
                   >
-                    {t.trash.emptyAll}
+                    {isGrid ? t.home.grid : t.home.list}
                   </Text>
                 </ScalePressable>
-              ) : null}
+
+                {trashNotes.length > 0 ? (
+                  <ScalePressable
+                    onPress={() => setPendingDeleteAction({ type: 'emptyAll' })}
+                    style={[
+                      styles.emptyTrashBtn,
+                      { backgroundColor: theme.colors.dangerSurface },
+                    ]}
+                  >
+                    <Feather
+                      name="x-square"
+                      size={12}
+                      color={theme.colors.danger}
+                      style={{ marginRight: 5 }}
+                    />
+                    <Text
+                      style={[
+                        styles.emptyTrashBtnText,
+                        { color: theme.colors.danger },
+                      ]}
+                    >
+                      {t.trash.emptyAll}
+                    </Text>
+                  </ScalePressable>
+                ) : null}
+              </View>
             </View>
 
             {/* 30-Day Retention Info Banner matching Figma 82:182 */}
@@ -259,228 +297,249 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
               </View>
             ) : (
               <>
-                {paginatedTrash.visibleItems.map((note, idx) => {
-                  const retention = calculateTrashRetention(
-                    note.deleted_at || new Date().toISOString(),
-                    new Date(),
-                    language
-                  );
-                  const summary = summarizeNoteCard(note);
-                  const badge = getNotePrimaryBadge(note);
-                  const badgeColors = resolveBadgeColors(badge.variant, mode);
-                  const hasImgErr = Boolean(failedImages[note.id]);
+                <View style={isGrid ? styles.gridWrap : styles.listWrap}>
+                  {paginatedTrash.visibleItems.map((note, idx) => {
+                    const retention = calculateTrashRetention(
+                      note.deleted_at || new Date().toISOString(),
+                      new Date(),
+                      language
+                    );
+                    const summary = summarizeNoteCard(note);
+                    const badge = getNotePrimaryBadge(note);
+                    const badgeColors = resolveBadgeColors(badge.variant, mode);
+                    const hasImgErr = Boolean(failedImages[note.id]);
 
-                  return (
-                    <Animated.View
-                      key={note.id}
-                      entering={FadeInDown.delay(Math.min(idx, 5) * 35).duration(
-                        220
-                      )}
-                      style={[
-                        styles.trashCard,
-                        {
-                          backgroundColor: theme.colors.surface,
-                          borderColor: theme.colors.border,
-                        },
-                      ]}
-                    >
-                      {/* Top Meta Row: Category + Remaining Days */}
-                      <View style={styles.cardMetaRow}>
-                        <View style={styles.leftMetaGroup}>
-                          <View
-                            style={[
-                              styles.categoryChip,
-                              {
-                                backgroundColor: badgeColors.background,
-                                borderColor: badgeColors.border,
-                                borderWidth: 1,
-                              },
-                            ]}
-                          >
-                            <Text
+                    return (
+                      <Animated.View
+                        key={note.id}
+                        entering={FadeInDown.delay(Math.min(idx, 5) * 35).duration(
+                          220
+                        )}
+                        style={[
+                          styles.trashCard,
+                          isGrid ? styles.cardGrid : styles.cardList,
+                          {
+                            backgroundColor: theme.colors.surface,
+                            borderColor: theme.colors.border,
+                          },
+                        ]}
+                      >
+                        {/* Top Meta Row: Category + Remaining Days */}
+                        <View style={styles.cardMetaRow}>
+                          <View style={styles.leftMetaGroup}>
+                            <View
                               style={[
-                                styles.categoryChipText,
-                                { color: badgeColors.text },
-                              ]}
-                            >
-                              {translateCategoryName(badge.name, language)}
-                            </Text>
-                          </View>
-
-                          <View
-                            style={[
-                              styles.retentionBadge,
-                              retention.isUrgent
-                                ? { backgroundColor: theme.colors.dangerSurface }
-                                : { backgroundColor: 'transparent' },
-                            ]}
-                          >
-                            <Feather
-                              name={
-                                retention.isUrgent ? 'alert-triangle' : 'clock'
-                              }
-                              size={11}
-                              color={
-                                retention.isUrgent
-                                  ? theme.colors.danger
-                                  : theme.colors.textMuted
-                              }
-                              style={{ marginRight: 4 }}
-                            />
-                            <Text
-                              style={[
-                                styles.retentionBadgeText,
+                                styles.categoryChip,
                                 {
-                                  color: retention.isUrgent
-                                    ? theme.colors.danger
-                                    : theme.colors.textMuted,
+                                  backgroundColor: badgeColors.background,
+                                  borderColor: badgeColors.border,
+                                  borderWidth: 1,
                                 },
                               ]}
                             >
-                              {retention.badgeText}
-                            </Text>
-                          </View>
-                        </View>
-                      </View>
+                              <Text
+                                numberOfLines={1}
+                                style={[
+                                  styles.categoryChipText,
+                                  { color: badgeColors.text },
+                                ]}
+                              >
+                                {translateCategoryName(badge.name, language)}
+                              </Text>
+                            </View>
 
-                      {/* Title */}
-                      <Text
-                        style={[
-                          styles.cardTitle,
-                          { color: theme.colors.textPrimary },
-                        ]}
-                      >
-                        {note.title || t.common.untitledNote}
-                      </Text>
-
-                      {/* Preview Content */}
-                      {summary.checklistItems.length > 0 ? (
-                        <View style={styles.checklistWrap}>
-                          {summary.checklistItems.map((item) => (
-                            <View key={item.id} style={styles.checklistPreviewRow}>
+                            <View
+                              style={[
+                                styles.retentionBadge,
+                                retention.isUrgent
+                                  ? { backgroundColor: theme.colors.dangerSurface }
+                                  : { backgroundColor: 'transparent' },
+                              ]}
+                            >
                               <Feather
-                                name="check-square"
-                                size={12}
-                                color={theme.colors.textMuted}
-                                style={{ marginRight: 6 }}
+                                name={
+                                  retention.isUrgent ? 'alert-triangle' : 'clock'
+                                }
+                                size={11}
+                                color={
+                                  retention.isUrgent
+                                    ? theme.colors.danger
+                                    : theme.colors.textMuted
+                                }
+                                style={{ marginRight: 4 }}
                               />
                               <Text
                                 style={[
-                                  styles.checklistPreviewItem,
-                                  { color: theme.colors.textMuted },
+                                  styles.retentionBadgeText,
+                                  {
+                                    color: retention.isUrgent
+                                      ? theme.colors.danger
+                                      : theme.colors.textMuted,
+                                  },
                                 ]}
                               >
-                                {item.text}
+                                {retention.badgeText}
                               </Text>
                             </View>
-                          ))}
-                        </View>
-                      ) : (
-                        <Text
-                          numberOfLines={2}
-                          style={[
-                            styles.snippetText,
-                            { color: theme.colors.textSecondary },
-                          ]}
-                        >
-                          {summary.snippet || t.trash.noPreview}
-                        </Text>
-                      )}
-
-                      {summary.firstImage && !hasImgErr ? (
-                        <View style={styles.imagePreviewBox}>
-                          <Image
-                            source={{ uri: summary.firstImage.url }}
-                            style={styles.previewImage}
-                            resizeMode="cover"
-                            onError={() =>
-                              setFailedImages((prev) => ({
-                                ...prev,
-                                [note.id]: true,
-                              }))
-                            }
-                          />
-                          <View style={styles.imageOverlayBadge}>
-                            <Feather
-                              name="image"
-                              size={11}
-                              color="#FFFFFF"
-                              style={{ marginRight: 5 }}
-                            />
-                            <Text style={styles.imageOverlayText}>
-                              {t.trash.sketchAttached}
-                            </Text>
                           </View>
                         </View>
-                      ) : null}
 
-                      {/* Bottom Action Row: Deleted Ago + Pulihkan + Permanent Delete */}
-                      <View
-                        style={[
-                          styles.cardActionRow,
-                          { borderTopColor: theme.colors.border },
-                        ]}
-                      >
+                        {/* Title */}
                         <Text
+                          numberOfLines={isGrid ? 2 : 3}
                           style={[
-                            styles.deletedAgoText,
-                            { color: theme.colors.textMuted },
+                            styles.cardTitle,
+                            isGrid && styles.cardTitleGrid,
+                            { color: theme.colors.textPrimary },
                           ]}
                         >
-                          {retention.deletedAgoText}
+                          {note.title || t.common.untitledNote}
                         </Text>
 
-                        <View style={styles.actionButtonsGroup}>
-                          <ScalePressable
-                            disabled={singleFlight.isPending(`restore-${note.id}`)}
-                            onPress={() =>
-                              void singleFlight.run(`restore-${note.id}`, () =>
-                                onRestoreNote(note.id)
-                              )
-                            }
+                        {/* Preview Content */}
+                        {summary.checklistItems.length > 0 ? (
+                          <View style={styles.checklistWrap}>
+                            {summary.checklistItems
+                              .slice(0, isGrid ? 2 : 3)
+                              .map((item) => (
+                                <View key={item.id} style={styles.checklistPreviewRow}>
+                                  <Feather
+                                    name="check-square"
+                                    size={12}
+                                    color={theme.colors.textMuted}
+                                    style={{ marginRight: 6 }}
+                                  />
+                                  <Text
+                                    numberOfLines={1}
+                                    style={[
+                                      styles.checklistPreviewItem,
+                                      { color: theme.colors.textMuted },
+                                    ]}
+                                  >
+                                    {item.text}
+                                  </Text>
+                                </View>
+                              ))}
+                          </View>
+                        ) : (
+                          <Text
+                            numberOfLines={2}
                             style={[
-                              styles.restoreBtn,
-                              {
-                                backgroundColor: theme.colors.primaryHighlight,
-                                opacity: singleFlight.isPending(`restore-${note.id}`)
-                                  ? 0.55
-                                  : 1,
-                              },
+                              styles.snippetText,
+                              { color: theme.colors.textSecondary },
                             ]}
                           >
-                            <Feather
-                              name="rotate-ccw"
-                              size={12}
-                              color={theme.colors.primaryDeep}
-                              style={{ marginRight: 5 }}
+                            {summary.snippet || t.trash.noPreview}
+                          </Text>
+                        )}
+
+                        {summary.firstImage && !hasImgErr ? (
+                          <View
+                            style={[
+                              styles.imagePreviewBox,
+                              isGrid && styles.imagePreviewBoxGrid,
+                            ]}
+                          >
+                            <Image
+                              source={{ uri: summary.firstImage.url }}
+                              style={styles.previewImage}
+                              resizeMode="cover"
+                              onError={() =>
+                                setFailedImages((prev) => ({
+                                  ...prev,
+                                  [note.id]: true,
+                                }))
+                              }
                             />
-                            <Text
+                            <View style={styles.imageOverlayBadge}>
+                              <Feather
+                                name="image"
+                                size={11}
+                                color="#FFFFFF"
+                                style={{ marginRight: 5 }}
+                              />
+                              <Text style={styles.imageOverlayText}>
+                                {t.trash.sketchAttached}
+                              </Text>
+                            </View>
+                          </View>
+                        ) : null}
+
+                        {/* Bottom Action Row: Deleted Ago + Pulihkan + Permanent Delete */}
+                        <View
+                          style={[
+                            styles.cardActionRow,
+                            isGrid && styles.cardActionRowGrid,
+                            { borderTopColor: theme.colors.border },
+                          ]}
+                        >
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.deletedAgoText,
+                              { color: theme.colors.textMuted },
+                            ]}
+                          >
+                            {retention.deletedAgoText}
+                          </Text>
+
+                          <View
+                            style={[
+                              styles.actionButtonsGroup,
+                              isGrid && styles.actionButtonsGroupGrid,
+                            ]}
+                          >
+                            <ScalePressable
+                              disabled={singleFlight.isPending(`restore-${note.id}`)}
+                              onPress={() =>
+                                void singleFlight.run(`restore-${note.id}`, () =>
+                                  onRestoreNote(note.id)
+                                )
+                              }
                               style={[
-                                styles.restoreBtnText,
-                                { color: theme.colors.primaryDeep },
+                                styles.restoreBtn,
+                                {
+                                  backgroundColor: theme.colors.primaryHighlight,
+                                  opacity: singleFlight.isPending(`restore-${note.id}`)
+                                    ? 0.55
+                                    : 1,
+                                },
                               ]}
                             >
-                              {t.trash.restore}
-                            </Text>
-                          </ScalePressable>
+                              <Feather
+                                name="rotate-ccw"
+                                size={12}
+                                color={theme.colors.primaryDeep}
+                                style={{ marginRight: 5 }}
+                              />
+                              <Text
+                                style={[
+                                  styles.restoreBtnText,
+                                  { color: theme.colors.primaryDeep },
+                                ]}
+                              >
+                                {t.trash.restore}
+                              </Text>
+                            </ScalePressable>
 
-                          <ScalePressable
-                            onPress={() =>
-                              setPendingDeleteAction({ type: 'single', note })
-                            }
-                            style={styles.deletePermBtn}
-                          >
-                            <Feather
-                              name="trash-2"
-                              size={15}
-                              color={theme.colors.danger}
-                            />
-                          </ScalePressable>
+                            <ScalePressable
+                              onPress={() =>
+                                setPendingDeleteAction({ type: 'single', note })
+                              }
+                              style={styles.deletePermBtn}
+                            >
+                              <Feather
+                                name="trash-2"
+                                size={15}
+                                color={theme.colors.danger}
+                              />
+                            </ScalePressable>
+                          </View>
                         </View>
-                      </View>
-                    </Animated.View>
-                  );
-                })}
+                      </Animated.View>
+                    );
+                  })}
+                </View>
 
                 {paginatedTrash.hasMore ? (
                   <ScalePressable
@@ -648,9 +707,28 @@ const styles = StyleSheet.create({
   },
   headerCounterRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     marginBottom: 12,
+  },
+  headerActionsGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  layoutToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 9999,
+    borderWidth: 1,
+  },
+  layoutToggleText: {
+    fontSize: 11,
+    fontFamily: FONT_FAMILIES.bold,
   },
   counterLabel: {
     fontSize: 11,
@@ -697,11 +775,28 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: FONT_FAMILIES.regular,
   },
+  gridWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 12,
+  },
+  listWrap: {
+    gap: 12,
+  },
   trashCard: {
     borderRadius: 18,
     borderWidth: 1,
+    padding: 14,
+  },
+  cardGrid: {
+    width: '48.5%',
+    minWidth: 148,
+    justifyContent: 'space-between',
+  },
+  cardList: {
+    width: '100%',
     padding: 16,
-    marginBottom: 14,
   },
   cardMetaRow: {
     flexDirection: 'row',
@@ -711,8 +806,9 @@ const styles = StyleSheet.create({
   },
   leftMetaGroup: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
   categoryChip: {
     paddingHorizontal: 8,
@@ -739,6 +835,10 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILIES.bold,
     marginBottom: 6,
   },
+  cardTitleGrid: {
+    fontSize: 14,
+    lineHeight: 19,
+  },
   snippetText: {
     fontSize: 12.5,
     fontFamily: FONT_FAMILIES.regular,
@@ -754,6 +854,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   checklistPreviewItem: {
+    flex: 1,
     fontSize: 12,
     fontFamily: FONT_FAMILIES.regular,
     textDecorationLine: 'line-through',
@@ -764,6 +865,9 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     marginBottom: 12,
     backgroundColor: '#1E293B',
+  },
+  imagePreviewBoxGrid: {
+    height: 84,
   },
   previewImage: {
     width: '100%',
@@ -792,6 +896,11 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     borderTopWidth: 1,
   },
+  cardActionRowGrid: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 8,
+  },
   deletedAgoText: {
     fontSize: 11,
     fontFamily: FONT_FAMILIES.regular,
@@ -800,6 +909,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+  },
+  actionButtonsGroupGrid: {
+    justifyContent: 'space-between',
+    gap: 6,
   },
   restoreBtn: {
     flexDirection: 'row',

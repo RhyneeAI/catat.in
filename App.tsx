@@ -911,6 +911,10 @@ const MainShell: React.FC = () => {
               <TrashScreen
                 trashNotes={trashNotes}
                 isLoading={isLoadingData}
+                layoutMode={layoutMode}
+                onToggleLayoutMode={() =>
+                  setLayoutMode((prev) => (prev === 'grid' ? 'list' : 'grid'))
+                }
                 userInitials={initials}
                 avatarUrl={profile?.avatar_url}
                 onBack={pop}

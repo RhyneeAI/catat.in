@@ -1024,23 +1024,21 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                 >
                   {t.home.notionSectionTitle}
                 </Text>
-                {notionConnection?.connected ? (
-                  <View
+                <View
+                  style={[
+                    styles.sectionCountBadge,
+                    { backgroundColor: theme.colors.chipBackground },
+                  ]}
+                >
+                  <Text
                     style={[
-                      styles.sectionCountBadge,
-                      { backgroundColor: theme.colors.chipBackground },
+                      styles.sectionCountText,
+                      { color: theme.colors.primaryDeep },
                     ]}
                   >
-                    <Text
-                      style={[
-                        styles.sectionCountText,
-                        { color: theme.colors.primaryDeep },
-                      ]}
-                    >
-                      {notionPages.length}
-                    </Text>
-                  </View>
-                ) : null}
+                    {notionConnection?.connected ? 1 : 0}
+                  </Text>
+                </View>
               </View>
 
               <ScalePressable

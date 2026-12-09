@@ -1,6 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,15 +13,22 @@ import { Feather } from '@expo/vector-icons';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { NotionLogo } from '../components/NotionLogo';
 import { ScalePressable } from '../components/ScalePressable';
+import { SkeletonBox } from '../components/SkeletonLoader';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
-import { formatRelativeTime } from '../services/notesService';
+import {
+  DEFAULT_PAGE_SIZE,
+  formatRelativeTime,
+  nextPageCount,
+  paginateItems,
+} from '../services/notesService';
 import {
   NotionConnectionState,
   NotionWorkspaceTarget,
 } from '../services/notionService';
 import { FONT_FAMILIES } from '../theme/theme';
 import { LayoutMode } from '../types/models';
+import { useSingleFlight } from '../utils/actionGuard';
 
 interface NotionHubScreenProps {
   notionConnection: NotionConnectionState;
@@ -46,13 +55,38 @@ export const NotionHubScreen: React.FC<NotionHubScreenProps> = ({
 }) => {
   const { theme } = useTheme();
   const { language, t } = useLanguage();
+  const singleFlight = useSingleFlight(450);
   const [searchQuery, setSearchQuery] = useState('');
+  const [visibleCount, setVisibleCount] = useState(DEFAULT_PAGE_SIZE);
 
   const filteredPages = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return notionPages;
     return notionPages.filter((p) => p.title.toLowerCase().includes(q));
   }, [notionPages, searchQuery]);
+
+  useEffect(() => {
+    setVisibleCount(DEFAULT_PAGE_SIZE);
+  }, [searchQuery]);
+
+  const paginatedPages = useMemo(
+    () => paginateItems(filteredPages, visibleCount),
+    [filteredPages, visibleCount]
+  );
+
+  const handleLoadMore = () => {
+    if (!paginatedPages.hasMore) return;
+    setVisibleCount((curr) =>
+      nextPageCount(curr, filteredPages.length, DEFAULT_PAGE_SIZE)
+    );
+  };
+
+  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
+    if (layoutMeasurement.height + contentOffset.y >= contentSize.height - 80) {
+      handleLoadMore();
+    }
+  };
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
@@ -81,12 +115,31 @@ export const NotionHubScreen: React.FC<NotionHubScreenProps> = ({
           </ScalePressable>
           <NotionLogo size={28} />
           <View style={{ flexShrink: 1 }}>
-            <Text
-              numberOfLines={1}
-              style={[styles.topTitle, { color: theme.colors.textPrimary }]}
-            >
-              {t.home.notionHubTitle}
-            </Text>
+            <View style={styles.titleRow}>
+              <Text
+                numberOfLines={1}
+                style={[styles.topTitle, { color: theme.colors.textPrimary }]}
+              >
+                {t.home.notionHubTitle}
+              </Text>
+              {notionConnection.connected ? (
+                <View
+                  style={[
+                    styles.headerCountBadge,
+                    { backgroundColor: theme.colors.chipBackground },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.headerCountText,
+                      { color: theme.colors.primaryDeep },
+                    ]}
+                  >
+                    {filteredPages.length}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
             {notionConnection.connected && notionConnection.workspaceName ? (
               <Text
                 numberOfLines={1}
@@ -101,12 +154,18 @@ export const NotionHubScreen: React.FC<NotionHubScreenProps> = ({
         <View style={styles.rightGroup}>
           {notionConnection.connected ? (
             <ScalePressable
-              onPress={onRefreshNotionPages}
+              onPress={() =>
+                void singleFlight.run('refresh-notion-pages', async () => {
+                  onRefreshNotionPages();
+                })
+              }
+              disabled={notionLoading}
               style={[
                 styles.refreshBtn,
                 {
                   backgroundColor: theme.colors.surfaceMuted,
                   borderColor: theme.colors.border,
+                  opacity: notionLoading ? 0.7 : 1,
                 },
               ]}
             >
@@ -135,7 +194,11 @@ export const NotionHubScreen: React.FC<NotionHubScreenProps> = ({
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        onScroll={handleScroll}
+        scrollEventThrottle={100}
+      >
         <View
           style={[
             styles.searchBar,
@@ -218,6 +281,31 @@ export const NotionHubScreen: React.FC<NotionHubScreenProps> = ({
               </Text>
             </ScalePressable>
           </Animated.View>
+        ) : notionLoading && notionPages.length === 0 ? (
+          <View
+            style={
+              layoutMode === 'grid' ? styles.gridWrap : styles.listWrap
+            }
+          >
+            {[0, 1, 2, 3].map((idx) => (
+              <View
+                key={`notion-skel-${idx}`}
+                style={[
+                  styles.pageCard,
+                  layoutMode === 'grid' ? styles.cardGrid : styles.cardList,
+                  {
+                    backgroundColor: theme.colors.surface,
+                    borderColor: theme.colors.border,
+                    gap: 10,
+                  },
+                ]}
+              >
+                <SkeletonBox width="78%" height={16} borderRadius={6} />
+                <SkeletonBox width={72} height={18} borderRadius={6} />
+                <SkeletonBox width="45%" height={12} borderRadius={5} />
+              </View>
+            ))}
+          </View>
         ) : filteredPages.length === 0 ? (
           <View
             style={[
@@ -235,78 +323,101 @@ export const NotionHubScreen: React.FC<NotionHubScreenProps> = ({
             </Text>
           </View>
         ) : (
-          <View
-            style={
-              layoutMode === 'grid' ? styles.gridWrap : styles.listWrap
-            }
-          >
-            {filteredPages.map((page) => (
+          <View>
+            <View
+              style={
+                layoutMode === 'grid' ? styles.gridWrap : styles.listWrap
+              }
+            >
+              {paginatedPages.visibleItems.map((page) => (
+                <ScalePressable
+                  key={page.id}
+                  onPress={() => onSelectNotionPage(page)}
+                  style={[
+                    styles.pageCard,
+                    layoutMode === 'grid' ? styles.cardGrid : styles.cardList,
+                    {
+                      backgroundColor: theme.colors.surface,
+                      borderColor: theme.colors.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.cardTopRow}>
+                    <Text style={styles.cardEmoji}>
+                      {page.iconEmoji || '📄'}
+                    </Text>
+                    <Text
+                      numberOfLines={2}
+                      style={[
+                        styles.cardTitle,
+                        { color: theme.colors.textPrimary },
+                      ]}
+                    >
+                      {page.title || t.common.untitledNote}
+                    </Text>
+                  </View>
+                  <View style={styles.badgeRow}>
+                    <View
+                      style={[
+                        styles.badgePill,
+                        {
+                          backgroundColor: theme.colors.calloutBackground,
+                          borderColor: theme.colors.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.badgeText,
+                          { color: theme.colors.primaryDeep },
+                        ]}
+                      >
+                        {t.home.notionLiveSyncBadge}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={styles.cardFooter}>
+                    <Text
+                      style={[styles.cardTime, { color: theme.colors.textMuted }]}
+                    >
+                      {page.lastEditedTime
+                        ? formatRelativeTime(
+                            page.lastEditedTime,
+                            new Date(),
+                            language
+                          )
+                        : notionConnection.workspaceName || 'Notion'}
+                    </Text>
+                    <Feather
+                      name="chevron-right"
+                      size={14}
+                      color={theme.colors.textMuted}
+                    />
+                  </View>
+                </ScalePressable>
+              ))}
+            </View>
+            {paginatedPages.hasMore ? (
               <ScalePressable
-                key={page.id}
-                onPress={() => onSelectNotionPage(page)}
+                onPress={handleLoadMore}
                 style={[
-                  styles.pageCard,
-                  layoutMode === 'grid' ? styles.cardGrid : styles.cardList,
+                  styles.lazyFooterBtn,
                   {
-                    backgroundColor: theme.colors.surface,
+                    backgroundColor: theme.colors.surfaceMuted,
                     borderColor: theme.colors.border,
                   },
                 ]}
               >
-                <View style={styles.cardTopRow}>
-                  <Text style={styles.cardEmoji}>
-                    {page.iconEmoji || '📄'}
-                  </Text>
-                  <Text
-                    numberOfLines={2}
-                    style={[
-                      styles.cardTitle,
-                      { color: theme.colors.textPrimary },
-                    ]}
-                  >
-                    {page.title || t.common.untitledNote}
-                  </Text>
-                </View>
-                <View style={styles.badgeRow}>
-                  <View
-                    style={[
-                      styles.badgePill,
-                      {
-                        backgroundColor: theme.colors.calloutBackground,
-                        borderColor: theme.colors.border,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.badgeText,
-                        { color: theme.colors.primaryDeep },
-                      ]}
-                    >
-                      {t.home.notionLiveSyncBadge}
-                    </Text>
-                  </View>
-                </View>
-                <View style={styles.cardFooter}>
-                  <Text
-                    style={[styles.cardTime, { color: theme.colors.textMuted }]}
-                  >
-                    {page.lastEditedTime
-                      ? formatRelativeTime(
-                          page.lastEditedTime,
-                          new Date(),
-                          language
-                        )
-                      : notionConnection.workspaceName || 'Notion'}
-                  </Text>
-                  <Feather
-                    name="chevron-right"
-                    size={14}
-                    color={theme.colors.textMuted}
-                  />
-                </View>
+                <Text
+                  style={[
+                    styles.lazyFooterText,
+                    { color: theme.colors.primaryDeep },
+                  ]}
+                >
+                  {`${t.common.loadingMore} (${paginatedPages.remainingCount})`}
+                </Text>
               </ScalePressable>
-            ))}
+            ) : null}
           </View>
         )}
       </ScrollView>
@@ -358,9 +469,27 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: FONT_FAMILIES.extrabold,
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  headerCountBadge: {
+    minWidth: 22,
+    height: 20,
+    paddingHorizontal: 7,
+    borderRadius: 9999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerCountText: {
+    fontSize: 11,
+    fontFamily: FONT_FAMILIES.bold,
+  },
   topTitle: {
     fontSize: 16,
     fontFamily: FONT_FAMILIES.extrabold,
+    flexShrink: 1,
   },
   topSub: {
     fontSize: 11,
@@ -510,5 +639,19 @@ const styles = StyleSheet.create({
   cardTime: {
     fontSize: 10.5,
     fontFamily: FONT_FAMILIES.regular,
+  },
+  lazyFooterBtn: {
+    marginTop: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 9999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+  },
+  lazyFooterText: {
+    fontSize: 12,
+    fontFamily: FONT_FAMILIES.bold,
   },
 });

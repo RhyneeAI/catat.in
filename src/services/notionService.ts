@@ -70,6 +70,8 @@ export interface NotionPageDocument {
   lastEditedTime: string | null;
   url: string | null;
   blocks: NotionRenderedBlock[];
+  hasMoreBlocks?: boolean;
+  nextCursor?: string | null;
   fetchedAt: string;
 }
 
@@ -859,6 +861,42 @@ export async function loadCachedNotionPageDocument(
   }
 }
 
+async function enrichShallowChildren(
+  blocks: NotionRenderedBlock[],
+  token: string,
+  options: NotionRequestOptions,
+  maxNested = 3
+): Promise<void> {
+  let nestedFetched = 0;
+  for (const blk of blocks) {
+    if (
+      blk.hasChildren &&
+      (blk.type === 'toggle' || blk.type === 'unsupported') &&
+      nestedFetched < maxNested
+    ) {
+      nestedFetched += 1;
+      try {
+        const childRes = await notionApiRequest<Record<string, unknown>>(
+          `/blocks/${blk.id}/children?page_size=50`,
+          'GET',
+          token,
+          undefined,
+          options
+        );
+        if (Array.isArray(childRes.results)) {
+          blk.children = childRes.results
+            .filter((item): item is Record<string, unknown> =>
+              Boolean(item && typeof item === 'object')
+            )
+            .map(parseNotionBlock);
+        }
+      } catch {
+        // Ignore nested block failure so primary page content still renders
+      }
+    }
+  }
+}
+
 export async function fetchNotionPageDocument(
   userId: string,
   pageId: string,
@@ -901,60 +939,21 @@ export async function fetchNotionPageDocument(
     // Keep fallback metadata if page metadata call fails
   }
 
-  const allRawBlocks: Record<string, unknown>[] = [];
-  let cursor: string | null = null;
-  for (let page = 0; page < 3; page += 1) {
-    const query: string = cursor
-      ? `/blocks/${pageId}/children?page_size=100&start_cursor=${encodeURIComponent(cursor)}`
-      : `/blocks/${pageId}/children?page_size=100`;
-    const res: Record<string, unknown> = await notionApiRequest<
-      Record<string, unknown>
-    >(query, 'GET', token, undefined, options);
-    if (Array.isArray(res.results)) {
-      for (const item of res.results) {
-        if (item && typeof item === 'object') {
-          allRawBlocks.push(item as Record<string, unknown>);
-        }
-      }
-    }
-    if (res.has_more && typeof res.next_cursor === 'string') {
-      cursor = res.next_cursor;
-    } else {
-      break;
-    }
-  }
+  const res: Record<string, unknown> = await notionApiRequest<
+    Record<string, unknown>
+  >(`/blocks/${pageId}/children?page_size=40`, 'GET', token, undefined, options);
 
-  const blocks = allRawBlocks.map(parseNotionBlock);
+  const rawBlocks: Record<string, unknown>[] = Array.isArray(res.results)
+    ? res.results.filter((item): item is Record<string, unknown> =>
+        Boolean(item && typeof item === 'object')
+      )
+    : [];
 
-  // Fetch shallow nested children for toggle / column containers (capped for speed)
-  let nestedFetched = 0;
-  for (const blk of blocks) {
-    if (
-      blk.hasChildren &&
-      (blk.type === 'toggle' || blk.type === 'unsupported') &&
-      nestedFetched < 6
-    ) {
-      nestedFetched += 1;
-      try {
-        const childRes = await notionApiRequest<Record<string, unknown>>(
-          `/blocks/${blk.id}/children?page_size=50`,
-          'GET',
-          token,
-          undefined,
-          options
-        );
-        if (Array.isArray(childRes.results)) {
-          blk.children = childRes.results
-            .filter((item): item is Record<string, unknown> =>
-              Boolean(item && typeof item === 'object')
-            )
-            .map(parseNotionBlock);
-        }
-      } catch {
-        // Ignore nested block failure so primary page content still renders
-      }
-    }
-  }
+  const blocks = rawBlocks.map(parseNotionBlock);
+  await enrichShallowChildren(blocks, token, options, 3);
+
+  const hasMoreBlocks = Boolean(res.has_more && typeof res.next_cursor === 'string');
+  const nextCursor = hasMoreBlocks ? String(res.next_cursor) : null;
 
   const doc: NotionPageDocument = {
     pageId,
@@ -963,6 +962,8 @@ export async function fetchNotionPageDocument(
     lastEditedTime,
     url: pageUrl,
     blocks,
+    hasMoreBlocks,
+    nextCursor,
     fetchedAt: new Date().toISOString(),
   };
 
@@ -971,6 +972,48 @@ export async function fetchNotionPageDocument(
     JSON.stringify(doc)
   );
   return doc;
+}
+
+export async function fetchMoreNotionPageBlocks(
+  userId: string,
+  pageId: string,
+  cursor: string,
+  options: NotionMethodStorageOptions = {}
+): Promise<NotionPageDocument | null> {
+  const secretStorage = options.secretStorage ?? createNotionSecretStorage();
+  const metaStorage = options.metaStorage ?? createAdaptiveStorage();
+  if (!cursor) {
+    return loadCachedNotionPageDocument(userId, pageId, metaStorage);
+  }
+  const token = await resolveNotionTokenOrThrow(userId, secretStorage);
+
+  const query = `/blocks/${pageId}/children?page_size=50&start_cursor=${encodeURIComponent(cursor)}`;
+  const res: Record<string, unknown> = await notionApiRequest<
+    Record<string, unknown>
+  >(query, 'GET', token, undefined, options);
+
+  const rawBlocks: Record<string, unknown>[] = Array.isArray(res.results)
+    ? res.results.filter((item): item is Record<string, unknown> =>
+        Boolean(item && typeof item === 'object')
+      )
+    : [];
+  const nextBlocks = rawBlocks.map(parseNotionBlock);
+  await enrichShallowChildren(nextBlocks, token, options, 3);
+
+  const hasMoreBlocks = Boolean(res.has_more && typeof res.next_cursor === 'string');
+  const nextCursor = hasMoreBlocks ? String(res.next_cursor) : null;
+
+  return updateCachedDocState(userId, pageId, metaStorage, (doc) => {
+    const existingIds = new Set(doc.blocks.map((blk) => blk.id));
+    const uniqueAdditions = nextBlocks.filter((blk) => !existingIds.has(blk.id));
+    return {
+      ...doc,
+      blocks: [...doc.blocks, ...uniqueAdditions],
+      hasMoreBlocks,
+      nextCursor,
+      fetchedAt: new Date().toISOString(),
+    };
+  });
 }
 
 export type NotionMethodStorageOptions = NotionRequestOptions & {

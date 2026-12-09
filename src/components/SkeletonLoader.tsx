@@ -91,35 +91,39 @@ export const HomeNotesSkeleton: React.FC<{ layoutMode: LayoutMode }> = ({
   );
 };
 
-export const TrashNotesSkeleton: React.FC = () => {
+export const TrashNotesSkeleton: React.FC<{ layoutMode?: LayoutMode }> = ({
+  layoutMode = 'list',
+}) => {
   const { theme } = useTheme();
+  const cards = layoutMode === 'grid' ? [0, 1, 2, 3] : [0, 1, 2];
   return (
     <View style={styles.container}>
       <SkeletonBox width={150} height={16} borderRadius={6} marginBottom={12} />
       <SkeletonBox width="100%" height={52} borderRadius={14} marginBottom={16} />
-      {[0, 1, 2].map((idx) => (
-        <View
-          key={idx}
-          style={[
-            styles.skeletonCard,
-            styles.cardList,
-            {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
-              marginBottom: 12,
-            },
-          ]}
-        >
-          <View style={styles.chipsRow}>
-            <SkeletonBox width={60} height={20} borderRadius={6} />
-            <SkeletonBox width={92} height={20} borderRadius={6} />
+      <View style={layoutMode === 'grid' ? styles.gridWrap : styles.listWrap}>
+        {cards.map((idx) => (
+          <View
+            key={idx}
+            style={[
+              styles.skeletonCard,
+              layoutMode === 'grid' ? styles.cardGrid : styles.cardList,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            <View style={styles.chipsRow}>
+              <SkeletonBox width={60} height={20} borderRadius={6} />
+              <SkeletonBox width={layoutMode === 'grid' ? 70 : 92} height={20} borderRadius={6} />
+            </View>
+            <SkeletonBox width="70%" height={16} borderRadius={6} marginBottom={8} />
+            <SkeletonBox width="100%" height={12} borderRadius={6} marginBottom={6} />
+            <SkeletonBox width="80%" height={12} borderRadius={6} marginBottom={14} />
+            <SkeletonBox width="100%" height={28} borderRadius={10} />
           </View>
-          <SkeletonBox width="70%" height={16} borderRadius={6} marginBottom={8} />
-          <SkeletonBox width="100%" height={12} borderRadius={6} marginBottom={6} />
-          <SkeletonBox width="80%" height={12} borderRadius={6} marginBottom={14} />
-          <SkeletonBox width="100%" height={28} borderRadius={10} />
-        </View>
-      ))}
+        ))}
+      </View>
     </View>
   );
 };

@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
   Linking,
   Modal,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   Platform,
   Pressable,
   ScrollView,
@@ -21,7 +23,11 @@ import { SkeletonBox } from '../components/SkeletonLoader';
 import { useLanguage } from '../context/LanguageContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useTheme } from '../context/ThemeContext';
-import { formatRelativeTime } from '../services/notesService';
+import {
+  formatRelativeTime,
+  nextPageCount,
+  paginateItems,
+} from '../services/notesService';
 import {
   NotionAppendBlockType,
   NotionPageDocument,
@@ -30,6 +36,7 @@ import {
   NotionWorkspaceTarget,
   appendNotionBlock,
   deleteNotionBlock,
+  fetchMoreNotionPageBlocks,
   fetchNotionPageDocument,
   isNotionBlockEditable,
   loadCachedNotionPageDocument,
@@ -101,6 +108,8 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
   const [documentData, setDocumentData] = useState<NotionPageDocument | null>(
     null
   );
+  const [visibleBlockCount, setVisibleBlockCount] = useState<number>(20);
+  const [loadingMoreBlocks, setLoadingMoreBlocks] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -180,6 +189,78 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
     // Load once per opened Notion page
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page.id, userId]);
+
+  useEffect(() => {
+    setVisibleBlockCount(20);
+  }, [page.id]);
+
+  const paginatedBlocks = useMemo(
+    () => paginateItems(documentData?.blocks ?? [], visibleBlockCount),
+    [documentData?.blocks, visibleBlockCount]
+  );
+
+  const hasMoreNotionOrBufferedBlocks = Boolean(
+    paginatedBlocks.hasMore ||
+      (documentData?.hasMoreBlocks &&
+        documentData.nextCursor &&
+        isOnline &&
+        !forcedOffline)
+  );
+
+  const handleLoadMoreBlocks = useCallback(async () => {
+    if (!documentData || loadingMoreBlocks) return;
+    if (paginatedBlocks.hasMore) {
+      setVisibleBlockCount((curr) =>
+        nextPageCount(curr, documentData.blocks.length, 20)
+      );
+      return;
+    }
+    if (
+      !documentData.hasMoreBlocks ||
+      !documentData.nextCursor ||
+      !isOnline ||
+      forcedOffline
+    ) {
+      return;
+    }
+    const cursor = documentData.nextCursor;
+    await singleFlight.run(`load-more-${page.id}-${cursor}`, async () => {
+      setLoadingMoreBlocks(true);
+      try {
+        const updated = await fetchMoreNotionPageBlocks(
+          userId,
+          page.id,
+          cursor
+        );
+        if (updated) {
+          setDocumentData(updated);
+          setVisibleBlockCount((curr) =>
+            nextPageCount(curr, updated.blocks.length, 20)
+          );
+        }
+      } catch {
+        // Keep current visible blocks if incremental fetch fails
+      } finally {
+        setLoadingMoreBlocks(false);
+      }
+    });
+  }, [
+    documentData,
+    forcedOffline,
+    isOnline,
+    loadingMoreBlocks,
+    page.id,
+    paginatedBlocks.hasMore,
+    singleFlight,
+    userId,
+  ]);
+
+  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
+    if (layoutMeasurement.height + contentOffset.y >= contentSize.height - 96) {
+      void handleLoadMoreBlocks();
+    }
+  };
 
   const handleOpenExternal = () => {
     const targetUrl = documentData?.url || page.url;
@@ -930,7 +1011,11 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        onScroll={handleScroll}
+        scrollEventThrottle={120}
+      >
         {/* Page Hero Header */}
         <Animated.View entering={FadeInDown.duration(220)} style={styles.heroWrap}>
           <View style={styles.titleRow}>
@@ -1066,7 +1151,7 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
               },
             ]}
           >
-            {documentData?.blocks.map((blk, idx, arr) => {
+            {paginatedBlocks.visibleItems.map((blk, idx, arr) => {
               const rendered = renderBlock(blk, idx, arr);
               if (
                 isNotionBlockEditable(blk.type) &&
@@ -1091,6 +1176,37 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
               }
               return rendered;
             })}
+            {hasMoreNotionOrBufferedBlocks ? (
+              <ScalePressable
+                onPress={() => void handleLoadMoreBlocks()}
+                disabled={loadingMoreBlocks}
+                style={[
+                  styles.lazyBlocksBtn,
+                  {
+                    backgroundColor: theme.colors.surfaceMuted,
+                    borderColor: theme.colors.border,
+                  },
+                ]}
+              >
+                {loadingMoreBlocks ? (
+                  <ActivityIndicator
+                    size="small"
+                    color={theme.colors.primaryDeep}
+                  />
+                ) : (
+                  <Text
+                    style={[
+                      styles.lazyBlocksText,
+                      { color: theme.colors.primaryDeep },
+                    ]}
+                  >
+                    {paginatedBlocks.hasMore
+                      ? `${t.common.loadingMore} (${paginatedBlocks.remainingCount})`
+                      : t.common.loadingMore}
+                  </Text>
+                )}
+              </ScalePressable>
+            ) : null}
           </Animated.View>
         )}
 
@@ -1781,5 +1897,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 10,
+  },
+  lazyBlocksBtn: {
+    marginTop: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 9999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+  },
+  lazyBlocksText: {
+    fontSize: 12,
+    fontFamily: FONT_FAMILIES.bold,
   },
 });

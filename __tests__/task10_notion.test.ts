@@ -6,6 +6,7 @@ import {
   deleteNotionBlock,
   disconnectNotion,
   extractNotionTargetTitle,
+  fetchMoreNotionPageBlocks,
   fetchNotionPageDocument,
   fetchNotionPages,
   loadCachedNotionPageDocument,
@@ -650,5 +651,104 @@ describe('Task 10: Notion Initial Connection Setup', () => {
     expect(cached?.title).toBe('New Title');
     expect(cached?.blocks).toHaveLength(1);
     expect(cached?.blocks[0].plainText).toBe('Updated task');
+  });
+
+  test('supports lazy block pagination via hasMoreBlocks and fetchMoreNotionPageBlocks', async () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: async (k: string) => store.get(k) ?? null,
+      setItem: async (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: async (k: string) => {
+        store.delete(k);
+      },
+    };
+    await storage.setItem('catatin_notion_token_u6', 'ntn_validtoken123456789');
+
+    const mockFetch = jest.fn(async (url: string | URL | Request) => {
+      const targetUrl = String(url);
+      if (targetUrl.endsWith('/pages/pg-6')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: 'pg-6',
+            object: 'page',
+            last_edited_time: '2026-12-09T12:00:00.000Z',
+            url: 'https://www.notion.so/pg-6',
+            properties: {
+              title: {
+                type: 'title',
+                title: [{ plain_text: 'Long Doc' }],
+              },
+            },
+          }),
+        } as Response;
+      }
+      if (targetUrl.includes('/blocks/pg-6/children') && !targetUrl.includes('start_cursor=')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            has_more: true,
+            next_cursor: 'cursor-page-2',
+            results: [
+              {
+                id: 'blk-a',
+                type: 'paragraph',
+                paragraph: { rich_text: [{ plain_text: 'First chunk' }] },
+              },
+            ],
+          }),
+        } as Response;
+      }
+      if (targetUrl.includes('start_cursor=cursor-page-2')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            has_more: false,
+            next_cursor: null,
+            results: [
+              {
+                id: 'blk-a',
+                type: 'paragraph',
+                paragraph: { rich_text: [{ plain_text: 'Duplicate ignored' }] },
+              },
+              {
+                id: 'blk-b',
+                type: 'paragraph',
+                paragraph: { rich_text: [{ plain_text: 'Second chunk' }] },
+              },
+            ],
+          }),
+        } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    }) as unknown as typeof fetch;
+
+    const opts = {
+      fetchFn: mockFetch,
+      proxyUrl: null,
+      secretStorage: storage,
+      metaStorage: storage,
+    };
+
+    const initial = await fetchNotionPageDocument('u6', 'pg-6', undefined, opts);
+    expect(initial.blocks).toHaveLength(1);
+    expect(initial.hasMoreBlocks).toBe(true);
+    expect(initial.nextCursor).toBe('cursor-page-2');
+
+    const loadedMore = await fetchMoreNotionPageBlocks(
+      'u6',
+      'pg-6',
+      'cursor-page-2',
+      opts
+    );
+    expect(loadedMore).not.toBeNull();
+    expect(loadedMore?.blocks.map((b) => b.id)).toEqual(['blk-a', 'blk-b']);
+    expect(loadedMore?.hasMoreBlocks).toBe(false);
+    expect(loadedMore?.nextCursor).toBeNull();
   });
 });
