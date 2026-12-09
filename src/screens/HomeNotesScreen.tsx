@@ -40,6 +40,7 @@ import {
 import {
   NotionConnectionState,
   NotionWorkspaceTarget,
+  getOrderedNotionAccounts,
 } from '../services/notionService';
 import { Category, LayoutMode, Note } from '../types/models';
 import { useSingleFlight } from '../utils/actionGuard';
@@ -1040,11 +1041,15 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
               )}
             </Animated.View>
 
-            {/* Separate NOTION Section: distinct card per connected workspace */}
+            {/* Separate NOTION Section: distinct card per connected workspace (default first) */}
             {(() => {
+              const orderedAccounts = getOrderedNotionAccounts(
+                notionConnection,
+                true
+              );
               const connectedNotionAccounts =
-                notionConnection?.accounts && notionConnection.accounts.length > 0
-                  ? notionConnection.accounts
+                orderedAccounts.length > 0
+                  ? orderedAccounts
                   : notionConnection?.connected
                     ? [
                         {
@@ -1147,7 +1152,9 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                         const acctPageCount = notionPages.filter((p) =>
                           p.accountId
                             ? p.accountId === acct.accountId
-                            : idx === 0
+                            : notionConnection?.activeAccountId
+                              ? acct.accountId === notionConnection.activeAccountId
+                              : idx === 0
                         ).length;
                         return (
                           <ScalePressable

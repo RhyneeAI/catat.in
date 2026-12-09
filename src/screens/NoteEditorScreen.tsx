@@ -21,10 +21,17 @@ import Sortable, { SortableGridRenderItem } from 'react-native-sortables';
 import { DismissibleModalBackdrop } from '../components/DismissibleModalBackdrop';
 import { NoteBackgroundPattern } from '../components/NoteBackgroundPattern';
 import { ScalePressable } from '../components/ScalePressable';
+import { SelectDropdown } from '../components/SelectDropdown';
 import { useLanguage } from '../context/LanguageContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useTheme } from '../context/ThemeContext';
-import { UploadNoteToNotionResult } from '../services/notionService';
+import {
+  NotionConnectionState,
+  NoteNotionLink,
+  UploadNoteToNotionResult,
+  getOrderedNotionAccounts,
+  loadNoteNotionLink,
+} from '../services/notionService';
 import { translateCategoryName } from '../i18n/translations';
 import {
   addBlockToNote,
@@ -75,7 +82,12 @@ interface NoteEditorScreenProps {
   categories: Category[];
   userId: string;
   notionConnected?: boolean;
-  onUploadToNotion?: (currentNote: Note) => Promise<UploadNoteToNotionResult>;
+  notionConnection?: NotionConnectionState;
+  onUploadToNotion?: (
+    currentNote: Note,
+    opts?: { accountId?: string; targetId?: string }
+  ) => Promise<UploadNoteToNotionResult>;
+  onSyncToNotion?: (currentNote: Note) => Promise<UploadNoteToNotionResult>;
   onBack: () => void;
   onSaveNote: (updated: Note) => Promise<void>;
   onMoveToTrash: (noteId: string) => Promise<void>;
@@ -96,7 +108,9 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
   categories,
   userId,
   notionConnected = false,
+  notionConnection,
   onUploadToNotion,
+  onSyncToNotion,
   onBack,
   onSaveNote,
   onMoveToTrash,
@@ -123,6 +137,14 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
   const [showDragToast, setShowDragToast] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadingNotion, setUploadingNotion] = useState(false);
+  const [notionLink, setNotionLink] = useState<NoteNotionLink | null>(null);
+  const [uploadPickerVisible, setUploadPickerVisible] = useState(false);
+  const [selectedUploadAccountId, setSelectedUploadAccountId] = useState<
+    string | null
+  >(null);
+  const [selectedUploadTargetId, setSelectedUploadTargetId] = useState<
+    string | null
+  >(null);
   const [notionUploadNotice, setNotionUploadNotice] = useState<{
     text: string;
     isError?: boolean;
@@ -151,6 +173,104 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
     start: number;
     end: number;
   } | null>(null);
+  useEffect(() => {
+    let mounted = true;
+    void loadNoteNotionLink(userId, note.id).then((lnk) => {
+      if (mounted) setNotionLink(lnk);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [note.id, userId]);
+
+  const connectedNotionAccounts = useMemo(
+    () => getOrderedNotionAccounts(notionConnection, true),
+    [notionConnection]
+  );
+
+  const activeModalAccount = useMemo(
+    () =>
+      connectedNotionAccounts.find(
+        (a) => a.accountId === selectedUploadAccountId
+      ) ??
+      connectedNotionAccounts[0] ??
+      null,
+    [connectedNotionAccounts, selectedUploadAccountId]
+  );
+
+  const openUploadPickerModal = () => {
+    const defaultAcct =
+      connectedNotionAccounts.find(
+        (a) => a.accountId === notionConnection?.activeAccountId
+      ) ?? connectedNotionAccounts[0];
+    setSelectedUploadAccountId(defaultAcct?.accountId ?? null);
+    setSelectedUploadTargetId(defaultAcct?.selectedTargetId ?? null);
+    setUploadPickerVisible(true);
+  };
+
+  const buildSnapshotNote = (): Note => ({
+    ...noteRef.current,
+    title: draftRef.current.title,
+    content: draftRef.current.blocks,
+    labels: draftRef.current.labels,
+    category_id: draftRef.current.categoryId,
+    is_pinned: draftRef.current.isPinned,
+    color_tint: draftRef.current.colorTint,
+    word_count: calculateWordCount(
+      draftRef.current.title,
+      draftRef.current.blocks
+    ),
+  });
+
+  const executeNotionUploadOrSync = async (opts?: {
+    accountId?: string;
+    targetId?: string;
+  }) => {
+    await singleFlight.run('upload-notion', async () => {
+      if (!isOnline || forcedOffline) {
+        setNotionUploadNotice({
+          text: t.editor.uploadNotionOffline,
+          isError: true,
+        });
+        return;
+      }
+      setUploadingNotion(true);
+      setNotionUploadNotice(null);
+      try {
+        const snapshotNote = buildSnapshotNote();
+        const uploaded = notionLink
+          ? onSyncToNotion
+            ? await onSyncToNotion(snapshotNote)
+            : await onUploadToNotion!(snapshotNote)
+          : await onUploadToNotion!(snapshotNote, opts);
+
+        const latestLink = await loadNoteNotionLink(userId, snapshotNote.id);
+        if (latestLink) {
+          setNotionLink(latestLink);
+        }
+        const label = uploaded.workspaceName || uploaded.targetTitle;
+        setNotionUploadNotice({
+          text: `${
+            uploaded.isSyncedUpdate
+              ? t.editor.syncNotionSuccess
+              : t.editor.uploadNotionSuccess
+          } ${label}`,
+          isError: false,
+        });
+      } catch (err: unknown) {
+        setNotionUploadNotice({
+          text:
+            err instanceof Error
+              ? err.message
+              : 'Failed to upload note to Notion.',
+          isError: true,
+        });
+      } finally {
+        setUploadingNotion(false);
+      }
+    });
+  };
+
   const dragToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const historyRef = useRef<NoteBlock[][]>([note.content]);
   const historyIndexRef = useRef<number>(0);
@@ -1177,8 +1297,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
           {notionConnected && onUploadToNotion ? (
             <ScalePressable
               disabled={uploadingNotion || singleFlight.isPending('upload-notion')}
-              onPress={async () => {
-                await singleFlight.run('upload-notion', async () => {
+              onPress={() => {
                 if (!isOnline || forcedOffline) {
                   setNotionUploadNotice({
                     text: t.editor.uploadNotionOffline,
@@ -1186,39 +1305,15 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                   });
                   return;
                 }
-                setUploadingNotion(true);
-                setNotionUploadNotice(null);
-                try {
-                  const snapshotNote: Note = {
-                    ...noteRef.current,
-                    title: draftRef.current.title,
-                    content: draftRef.current.blocks,
-                    labels: draftRef.current.labels,
-                    category_id: draftRef.current.categoryId,
-                    is_pinned: draftRef.current.isPinned,
-                    color_tint: draftRef.current.colorTint,
-                    word_count: calculateWordCount(
-                      draftRef.current.title,
-                      draftRef.current.blocks
-                    ),
-                  };
-                  const uploaded = await onUploadToNotion(snapshotNote);
-                  setNotionUploadNotice({
-                    text: `${t.editor.uploadNotionSuccess} ${uploaded.targetTitle}`,
-                    isError: false,
-                  });
-                } catch (err: unknown) {
-                  setNotionUploadNotice({
-                    text:
-                      err instanceof Error
-                        ? err.message
-                        : 'Failed to upload note to Notion.',
-                    isError: true,
-                  });
-                } finally {
-                  setUploadingNotion(false);
+                if (notionLink) {
+                  void executeNotionUploadOrSync();
+                  return;
                 }
-                });
+                if (connectedNotionAccounts.length > 0) {
+                  openUploadPickerModal();
+                  return;
+                }
+                void executeNotionUploadOrSync();
               }}
               style={[
                 styles.notionUploadPillBtn,
@@ -1236,7 +1331,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                 />
               ) : (
                 <Feather
-                  name="upload-cloud"
+                  name={notionLink ? 'refresh-cw' : 'upload-cloud'}
                   size={13}
                   color={theme.colors.primaryDeep}
                 />
@@ -1248,8 +1343,12 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                 ]}
               >
                 {uploadingNotion
-                  ? t.editor.uploadingNotionBtn
-                  : t.editor.uploadNotionBtn}
+                  ? notionLink
+                    ? t.editor.syncingNotionBtn
+                    : t.editor.uploadingNotionBtn
+                  : notionLink
+                    ? t.editor.syncNotionBtn
+                    : t.editor.uploadNotionBtn}
               </Text>
             </ScalePressable>
           ) : null}
@@ -2017,6 +2116,159 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
           </View>
         </DismissibleModalBackdrop>
       </Modal>
+
+      {/* Notion Upload Destination & Workspace Modal (First Upload Only) */}
+      <Modal
+        visible={uploadPickerVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setUploadPickerVisible(false)}
+      >
+        <DismissibleModalBackdrop
+          onDismiss={() => setUploadPickerVisible(false)}
+          style={styles.modalBackdrop}
+        >
+          <View
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            <Text
+              style={[styles.modalTitle, { color: theme.colors.textPrimary }]}
+            >
+              {t.editor.uploadNotionPickerTitle}
+            </Text>
+            <Text
+              style={[
+                styles.notionPickerDesc,
+                { color: theme.colors.textSecondary },
+              ]}
+            >
+              {t.editor.uploadNotionPickerDesc}
+            </Text>
+
+            <View style={styles.notionPickerForm}>
+              <SelectDropdown
+                label={t.editor.uploadNotionWorkspaceLabel}
+                placeholder={t.editor.uploadNotionWorkspaceLabel}
+                value={activeModalAccount?.accountId ?? null}
+                disabled={
+                  connectedNotionAccounts.length <= 1 || uploadingNotion
+                }
+                searchable={false}
+                options={connectedNotionAccounts.map((acct) => ({
+                  value: acct.accountId,
+                  label: acct.workspaceName || 'Notion Workspace',
+                  badge:
+                    acct.accountId === notionConnection?.activeAccountId
+                      ? t.profile.notionActiveUploadBadge
+                      : undefined,
+                  icon: 'layers',
+                }))}
+                onChange={(nextAccountId) => {
+                  setSelectedUploadAccountId(nextAccountId);
+                  const nextAcct = connectedNotionAccounts.find(
+                    (a) => a.accountId === nextAccountId
+                  );
+                  setSelectedUploadTargetId(nextAcct?.selectedTargetId ?? null);
+                }}
+              />
+
+              <SelectDropdown
+                key={activeModalAccount?.accountId ?? 'no-workspace'}
+                label={t.editor.uploadNotionTargetLabel}
+                placeholder={t.profile.notionSelectTargetPlaceholder}
+                value={selectedUploadTargetId}
+                disabled={uploadingNotion || !activeModalAccount}
+                highlightUnset={!selectedUploadTargetId}
+                searchPlaceholder={t.profile.notionSearchTargetPlaceholder}
+                emptyText={t.profile.notionNoTargets}
+                options={(activeModalAccount?.targets ?? []).map((target) => ({
+                  value: target.id,
+                  label: target.title,
+                  badge: target.objectType === 'database' ? 'DB' : 'Page',
+                  icon:
+                    target.objectType === 'database' ? 'database' : 'file-text',
+                }))}
+                onChange={(targetId) => setSelectedUploadTargetId(targetId)}
+              />
+
+              {activeModalAccount && activeModalAccount.targets.length === 0 ? (
+                <Text
+                  style={[styles.notionPickerWarnHint, { color: '#D97706' }]}
+                >
+                  {t.profile.notionNoTargets}
+                </Text>
+              ) : !selectedUploadTargetId ? (
+                <Text
+                  style={[styles.notionPickerWarnHint, { color: '#D97706' }]}
+                >
+                  {t.editor.uploadNotionSelectTargetRequired}
+                </Text>
+              ) : null}
+            </View>
+
+            <View style={styles.modalActions}>
+              <Pressable
+                onPress={() => setUploadPickerVisible(false)}
+                style={[
+                  styles.modalBtn,
+                  { backgroundColor: theme.colors.surfaceMuted },
+                ]}
+              >
+                <Text
+                  style={{
+                    color: theme.colors.textSecondary,
+                    fontFamily: FONT_FAMILIES.semibold,
+                  }}
+                >
+                  {t.common.cancel}
+                </Text>
+              </Pressable>
+              <Pressable
+                disabled={
+                  !activeModalAccount ||
+                  !selectedUploadTargetId ||
+                  uploadingNotion
+                }
+                onPress={() => {
+                  if (!activeModalAccount || !selectedUploadTargetId) return;
+                  setUploadPickerVisible(false);
+                  void executeNotionUploadOrSync({
+                    accountId: activeModalAccount.accountId,
+                    targetId: selectedUploadTargetId,
+                  });
+                }}
+                style={[
+                  styles.modalBtn,
+                  {
+                    backgroundColor: theme.colors.primary,
+                    opacity:
+                      !activeModalAccount ||
+                      !selectedUploadTargetId ||
+                      uploadingNotion
+                        ? 0.45
+                        : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={{
+                    color: '#FFFFFF',
+                    fontFamily: FONT_FAMILIES.bold,
+                  }}
+                >
+                  {t.editor.uploadNotionConfirmBtn}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </DismissibleModalBackdrop>
+      </Modal>
     </View>
   );
 };
@@ -2509,5 +2761,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 9,
     borderRadius: 10,
+  },
+  notionPickerDesc: {
+    fontSize: 12,
+    fontFamily: FONT_FAMILIES.regular,
+    lineHeight: 17,
+    marginBottom: 12,
+  },
+  notionPickerForm: {
+    gap: 12,
+    marginBottom: 16,
+  },
+  notionPickerWarnHint: {
+    fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.medium,
+    lineHeight: 16,
   },
 });

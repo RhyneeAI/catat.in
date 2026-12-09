@@ -110,6 +110,7 @@ import {
   fetchNotionPages,
   loadCachedNotionPages,
   loadNotionConnection,
+  syncNoteToNotion,
   uploadNoteToNotion,
 } from './src/services/notionService';
 import { getInitials } from './src/services/profileService';
@@ -938,10 +939,20 @@ const MainShell: React.FC = () => {
                 categories={categories}
                 userId={userId}
                 notionConnected={notionConnection.connected}
-                onUploadToNotion={async (snapshotNote) => {
-                  const uploaded = await uploadNoteToNotion(userId, snapshotNote);
+                notionConnection={notionConnection}
+                onUploadToNotion={async (snapshotNote, opts) => {
+                  const uploaded = await uploadNoteToNotion(
+                    userId,
+                    snapshotNote,
+                    opts
+                  );
                   void refreshNotionSection(userId, true);
                   return uploaded;
+                }}
+                onSyncToNotion={async (snapshotNote) => {
+                  const synced = await syncNoteToNotion(userId, snapshotNote);
+                  void refreshNotionSection(userId, true);
+                  return synced;
                 }}
                 onBack={() => {
                   refreshData(userId, profile?.email);

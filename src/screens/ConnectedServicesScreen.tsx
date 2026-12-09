@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   AppState,
   Linking,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -12,9 +13,11 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import Animated, { FadeInDown } from 'react-native-reanimated';
+import { DismissibleModalBackdrop } from '../components/DismissibleModalBackdrop';
 import { GoogleLogo } from '../components/GoogleLogo';
 import { NotionLogo } from '../components/NotionLogo';
 import { ScalePressable } from '../components/ScalePressable';
+import { SelectDropdown } from '../components/SelectDropdown';
 import { SettingsTopBar } from '../components/SettingsTopBar';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
@@ -27,11 +30,14 @@ import {
 import {
   DEFAULT_NOTION_CONNECTION,
   MAX_NOTION_ACCOUNTS,
+  NotionAccountConnection,
   NotionConnectionState,
   connectNotionWithToken,
   disconnectNotion,
+  getOrderedNotionAccounts,
   loadNotionConnection,
   refreshNotionTargets,
+  selectNotionTarget,
   switchActiveNotionAccount,
 } from '../services/notionService';
 import { FONT_FAMILIES } from '../theme/theme';
@@ -73,6 +79,8 @@ export const ConnectedServicesScreen: React.FC<ConnectedServicesScreenProps> = (
   const [showNotionToken, setShowNotionToken] = useState(false);
   const [showAddNotionForm, setShowAddNotionForm] = useState(false);
   const [notionBusy, setNotionBusy] = useState(false);
+  const [pendingDisconnectAccount, setPendingDisconnectAccount] =
+    useState<NotionAccountConnection | null>(null);
   const [notionNotice, setNotionNotice] = useState<{
     text: string;
     isError?: boolean;
@@ -209,6 +217,23 @@ export const ConnectedServicesScreen: React.FC<ConnectedServicesScreenProps> = (
     });
   };
 
+  const handleSelectUploadTarget = async (
+    accountId: string,
+    targetId: string
+  ) => {
+    if (notionBusy) return;
+    await singleFlight.run(`select-target-${accountId}-${targetId}`, async () => {
+      const next = await selectNotionTarget(
+        userId,
+        targetId,
+        undefined,
+        accountId
+      );
+      setNotionState(next);
+      onNotionChangedRef.current?.(next);
+    });
+  };
+
   const handleDisconnectNotion = async (accountId?: string) => {
     if (notionBusy) return;
     await singleFlight.run(`disconnect-notion-${accountId ?? 'all'}`, async () => {
@@ -232,22 +257,14 @@ export const ConnectedServicesScreen: React.FC<ConnectedServicesScreenProps> = (
     });
   };
 
-  const connectedNotionAccounts =
-    notionState.accounts && notionState.accounts.length > 0
-      ? notionState.accounts
-      : notionState.connected && notionState.workspaceName
-        ? [
-          {
-            accountId: notionState.activeAccountId || 'default',
-            workspaceName: notionState.workspaceName,
-            botName: notionState.botName || 'CATAT.IN Integration',
-            selectedTargetId: notionState.selectedTargetId,
-            selectedTargetTitle: notionState.selectedTargetTitle,
-            targets: notionState.targets,
-            connectedAt: notionState.connectedAt || new Date().toISOString(),
-          },
-        ]
-        : [];
+  const handleConfirmDisconnectNotion = async () => {
+    if (!pendingDisconnectAccount || notionBusy) return;
+    const targetAccountId = pendingDisconnectAccount.accountId;
+    await handleDisconnectNotion(targetAccountId);
+    setPendingDisconnectAccount(null);
+  };
+
+  const connectedNotionAccounts = getOrderedNotionAccounts(notionState, false);
   const canAddMoreNotionAccounts =
     connectedNotionAccounts.length < MAX_NOTION_ACCOUNTS;
 
@@ -512,6 +529,82 @@ export const ConnectedServicesScreen: React.FC<ConnectedServicesScreenProps> = (
                       )}
                     </View>
 
+                    <View style={styles.uploadTargetBox}>
+                      <View style={styles.uploadTargetHeaderRow}>
+                        <Text
+                          style={[
+                            styles.uploadTargetTitle,
+                            { color: theme.colors.textPrimary },
+                          ]}
+                        >
+                          {t.profile.notionUploadTargetTitle}
+                        </Text>
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.uploadTargetCurrent,
+                            {
+                              color: acct.selectedTargetId
+                                ? theme.colors.primaryDeep
+                                : '#D97706',
+                            },
+                          ]}
+                        >
+                          {acct.selectedTargetTitle ||
+                            t.profile.notionUploadTargetUnset}
+                        </Text>
+                      </View>
+                      {acct.targets.length === 0 ? (
+                        <Text
+                          style={[
+                            styles.uploadTargetEmptyText,
+                            { color: theme.colors.textMuted },
+                          ]}
+                        >
+                          {t.profile.notionNoTargets}
+                        </Text>
+                      ) : (
+                        <>
+                          {!acct.selectedTargetId ? (
+                            <Text
+                              style={[
+                                styles.uploadTargetHintText,
+                                { color: '#D97706' },
+                              ]}
+                            >
+                              {t.profile.notionUploadTargetHint}
+                            </Text>
+                          ) : null}
+                          <SelectDropdown
+                            placeholder={t.profile.notionSelectTargetPlaceholder}
+                            value={acct.selectedTargetId}
+                            disabled={notionBusy}
+                            highlightUnset={!acct.selectedTargetId}
+                            searchPlaceholder={
+                              t.profile.notionSearchTargetPlaceholder
+                            }
+                            emptyText={t.profile.notionNoTargets}
+                            options={acct.targets.map((target) => ({
+                              value: target.id,
+                              label: target.title,
+                              badge:
+                                target.objectType === 'database' ? 'DB' : 'Page',
+                              icon:
+                                target.objectType === 'database'
+                                  ? 'database'
+                                  : 'file-text',
+                            }))}
+                            onChange={(targetId) =>
+                              void handleSelectUploadTarget(
+                                acct.accountId,
+                                targetId
+                              )
+                            }
+                          />
+                        </>
+                      )}
+                    </View>
+
                     <View style={styles.notionFooterActions}>
                       <ScalePressable
                         disabled={notionBusy}
@@ -548,7 +641,7 @@ export const ConnectedServicesScreen: React.FC<ConnectedServicesScreenProps> = (
 
                       <ScalePressable
                         disabled={notionBusy}
-                        onPress={() => void handleDisconnectNotion(acct.accountId)}
+                        onPress={() => setPendingDisconnectAccount(acct)}
                         style={[
                           styles.notionActionBtn,
                           { backgroundColor: theme.colors.dangerSurface },
@@ -768,6 +861,118 @@ export const ConnectedServicesScreen: React.FC<ConnectedServicesScreenProps> = (
           ) : null}
         </Animated.View>
       </ScrollView>
+
+      <Modal
+        visible={Boolean(pendingDisconnectAccount)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!notionBusy) setPendingDisconnectAccount(null);
+        }}
+      >
+        <DismissibleModalBackdrop
+          disabled={notionBusy}
+          onDismiss={() => setPendingDisconnectAccount(null)}
+          style={styles.modalBackdrop}
+        >
+          <View
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.modalIconWrap,
+                { backgroundColor: theme.colors.dangerSurface },
+              ]}
+            >
+              <Feather
+                name="alert-triangle"
+                size={22}
+                color={theme.colors.danger}
+              />
+            </View>
+            <Text
+              style={[styles.modalTitle, { color: theme.colors.textPrimary }]}
+            >
+              {t.profile.notionDisconnectConfirmTitle}
+            </Text>
+            <Text
+              style={[styles.modalDesc, { color: theme.colors.textSecondary }]}
+            >
+              {t.profile.notionDisconnectConfirmDesc}
+            </Text>
+            {pendingDisconnectAccount ? (
+              <View
+                style={[
+                  styles.modalWorkspacePill,
+                  {
+                    backgroundColor: theme.colors.surfaceMuted,
+                    borderColor: theme.colors.border,
+                  },
+                ]}
+              >
+                <Feather
+                  name="layers"
+                  size={13}
+                  color={theme.colors.primaryDeep}
+                />
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.modalWorkspaceText,
+                    { color: theme.colors.textPrimary },
+                  ]}
+                >
+                  {pendingDisconnectAccount.workspaceName || 'Notion Workspace'}
+                </Text>
+              </View>
+            ) : null}
+            <View style={styles.modalActions}>
+              <ScalePressable
+                disabled={notionBusy}
+                onPress={() => setPendingDisconnectAccount(null)}
+                style={[
+                  styles.modalBtn,
+                  { backgroundColor: theme.colors.surfaceMuted },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.modalBtnText,
+                    { color: theme.colors.textSecondary },
+                  ]}
+                >
+                  {t.common.cancel}
+                </Text>
+              </ScalePressable>
+              <ScalePressable
+                disabled={notionBusy}
+                onPress={() => void handleConfirmDisconnectNotion()}
+                style={[
+                  styles.modalBtn,
+                  {
+                    backgroundColor: theme.colors.danger,
+                    opacity: notionBusy ? 0.7 : 1,
+                  },
+                ]}
+              >
+                {notionBusy ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={[styles.modalBtnText, { color: '#FFFFFF' }]}>
+                    {t.profile.notionDisconnectConfirmBtn}
+                  </Text>
+                )}
+              </ScalePressable>
+            </View>
+          </View>
+        </DismissibleModalBackdrop>
+      </Modal>
     </View>
   );
 };
@@ -900,6 +1105,34 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
+  uploadTargetBox: {
+    gap: 6,
+  },
+  uploadTargetHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  uploadTargetTitle: {
+    fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  uploadTargetCurrent: {
+    flexShrink: 1,
+    fontSize: 11,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  uploadTargetEmptyText: {
+    fontSize: 11,
+    fontFamily: FONT_FAMILIES.regular,
+    lineHeight: 16,
+  },
+  uploadTargetHintText: {
+    fontSize: 11,
+    fontFamily: FONT_FAMILIES.medium,
+    lineHeight: 15,
+  },
   defaultAccountPill: {
     paddingHorizontal: 8,
     paddingVertical: 4,
@@ -948,5 +1181,72 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: FONT_FAMILIES.semibold,
     lineHeight: 17,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.52)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 380,
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 20,
+  },
+  modalIconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+    marginBottom: 12,
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontFamily: FONT_FAMILIES.extrabold,
+    textAlign: 'center',
+    marginBottom: 6,
+  },
+  modalDesc: {
+    fontSize: 12.5,
+    fontFamily: FONT_FAMILIES.regular,
+    textAlign: 'center',
+    lineHeight: 18,
+    marginBottom: 12,
+  },
+  modalWorkspacePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginBottom: 16,
+  },
+  modalWorkspaceText: {
+    fontSize: 13,
+    fontFamily: FONT_FAMILIES.bold,
+    flexShrink: 1,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  modalBtn: {
+    flex: 1,
+    height: 42,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalBtnText: {
+    fontSize: 13,
+    fontFamily: FONT_FAMILIES.bold,
   },
 });

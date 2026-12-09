@@ -25,6 +25,7 @@ import {
 import {
   NotionConnectionState,
   NotionWorkspaceTarget,
+  getOrderedNotionAccounts,
 } from '../services/notionService';
 import { FONT_FAMILIES } from '../theme/theme';
 import { LayoutMode } from '../types/models';
@@ -68,25 +69,10 @@ export const NotionHubScreen: React.FC<NotionHubScreenProps> = ({
     setSelectedAccountId(initialAccountId || 'all');
   }, [initialAccountId]);
 
-  const connectedAccounts = useMemo(() => {
-    if (notionConnection.accounts && notionConnection.accounts.length > 0) {
-      return notionConnection.accounts;
-    }
-    if (notionConnection.connected && notionConnection.workspaceName) {
-      return [
-        {
-          accountId: notionConnection.activeAccountId || 'default',
-          workspaceName: notionConnection.workspaceName,
-          botName: notionConnection.botName || 'CATAT.IN Integration',
-          selectedTargetId: notionConnection.selectedTargetId,
-          selectedTargetTitle: notionConnection.selectedTargetTitle,
-          targets: notionConnection.targets,
-          connectedAt: notionConnection.connectedAt || new Date().toISOString(),
-        },
-      ];
-    }
-    return [];
-  }, [notionConnection]);
+  const connectedAccounts = useMemo(
+    () => getOrderedNotionAccounts(notionConnection, true),
+    [notionConnection]
+  );
 
   const filteredPages = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

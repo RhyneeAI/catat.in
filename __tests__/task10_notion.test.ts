@@ -10,13 +10,16 @@ import {
   fetchMoreNotionPageBlocks,
   fetchNotionPageDocument,
   fetchNotionPages,
+  getOrderedNotionAccounts,
   loadCachedNotionPageDocument,
   loadCachedNotionPages,
+  loadNoteNotionLink,
   loadNotionConnection,
   parseNotionBlock,
   refreshNotionTargets,
   selectNotionTarget,
   switchActiveNotionAccount,
+  syncNoteToNotion,
   toggleNotionTodoBlock,
   updateNotionBlockText,
   updateNotionPageTitle,
@@ -138,7 +141,7 @@ describe('Task 10: Notion Initial Connection Setup', () => {
     expect(connected.connected).toBe(true);
     expect(connected.workspaceName).toBe('Luhung Workspace');
     expect(connected.targets).toHaveLength(2);
-    expect(connected.selectedTargetId).toBe('db-1');
+    expect(connected.selectedTargetId).toBeNull();
     expect(secretStoreMap.get('catatin_notion_token_u1')).toBe(
       'ntn_validtoken123456789'
     );
@@ -839,6 +842,12 @@ describe('Task 10: Notion Initial Connection Setup', () => {
     );
     expect(state2.accounts).toHaveLength(2);
     expect(state2.activeAccountId).toBe('bot-2');
+    expect(
+      getOrderedNotionAccounts(state2, true).map((a) => a.accountId)
+    ).toEqual(['bot-2', 'bot-1']);
+    expect(
+      getOrderedNotionAccounts(state2, false).map((a) => a.accountId)
+    ).toEqual(['bot-1', 'bot-2']);
 
     // Connecting a 3rd distinct Notion account fails on Free Plan limit
     await expect(
@@ -857,6 +866,9 @@ describe('Task 10: Notion Initial Connection Setup', () => {
     const switched = await switchActiveNotionAccount('u7', 'bot-1', opts);
     expect(switched.activeAccountId).toBe('bot-1');
     expect(switched.workspaceName).toBe('Workspace 1');
+    expect(
+      getOrderedNotionAccounts(switched, true).map((a) => a.accountId)
+    ).toEqual(['bot-1', 'bot-2']);
 
     // Disconnect only Workspace 1, leaving Workspace 2 intact
     const afterPartialDisconnect = await disconnectNotion(
@@ -868,5 +880,209 @@ describe('Task 10: Notion Initial Connection Setup', () => {
     expect(afterPartialDisconnect.connected).toBe(true);
     expect(afterPartialDisconnect.accounts).toHaveLength(1);
     expect(afterPartialDisconnect.workspaceName).toBe('Workspace 2');
+  });
+
+  test('enforces explicit upload destination and syncs existing linked page instead of duplicating sub-pages', async () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: async (k: string) => store.get(k) ?? null,
+      setItem: async (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: async (k: string) => {
+        store.delete(k);
+      },
+    };
+
+    const calls: { url: string; method?: string; body?: string }[] = [];
+    const mockFetch = jest.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const targetUrl = String(url);
+      const method = init?.method ?? 'GET';
+      calls.push({
+        url: targetUrl,
+        method,
+        body: init?.body ? String(init.body) : undefined,
+      });
+
+      if (targetUrl.endsWith('/users/me')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: 'bot-u8',
+            name: 'CATAT.IN Bot',
+            bot: { workspace_name: 'Primary WS' },
+          }),
+        } as Response;
+      }
+      if (targetUrl.endsWith('/search')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            results: [
+              {
+                id: 'pg-dest',
+                object: 'page',
+                properties: {
+                  title: {
+                    type: 'title',
+                    title: [{ plain_text: 'Upload Hub' }],
+                  },
+                },
+              },
+            ],
+          }),
+        } as Response;
+      }
+      if (targetUrl.endsWith('/pages') && method === 'POST') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: 'created-subpage-1',
+            url: 'https://notion.so/created-subpage-1',
+          }),
+        } as Response;
+      }
+      if (targetUrl.includes('/blocks/created-subpage-1/children') && method === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            results: [{ id: 'old-block-1', type: 'paragraph' }],
+            has_more: false,
+          }),
+        } as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ results: [] }),
+      } as Response;
+    }) as unknown as typeof fetch;
+
+    const connected = await connectNotionWithToken(
+      'u8',
+      'ntn_validtoken123456789',
+      {
+        fetchFn: mockFetch,
+        proxyUrl: null,
+        secretStorage: storage,
+        metaStorage: storage,
+      }
+    );
+    expect(connected.selectedTargetId).toBeNull();
+
+    const sampleNote = {
+      id: 'note-sync-1',
+      user_id: 'u8',
+      category_id: null,
+      title: 'Initial Title',
+      content: [{ id: 'b1', type: 'paragraph' as const, content: 'First body' }],
+      labels: [],
+      color_tint: '#FFFFFF',
+      is_pinned: false,
+      word_count: 2,
+      deleted_at: null,
+      created_at: '2026-12-09T10:00:00.000Z',
+      updated_at: '2026-12-09T10:00:00.000Z',
+    };
+
+    // Rule 1: Rejects upload when no upload destination target is configured
+    await expect(
+      uploadNoteToNotion('u8', sampleNote, {
+        fetchFn: mockFetch,
+        proxyUrl: null,
+        secretStorage: storage,
+        metaStorage: storage,
+      })
+    ).rejects.toThrow(/upload destination/i);
+
+    // Option B: Passing targetId explicitly from editor select dropdown succeeds even if global default is unset
+    const optBUpload = await uploadNoteToNotion(
+      'u8',
+      { ...sampleNote, id: 'note-opt-b' },
+      {
+        fetchFn: mockFetch,
+        proxyUrl: null,
+        secretStorage: storage,
+        metaStorage: storage,
+        accountId: 'bot-u8',
+        targetId: 'pg-dest',
+      }
+    );
+    expect(optBUpload.pageId).toBe('created-subpage-1');
+    const optBLink = await loadNoteNotionLink('u8', 'note-opt-b', storage);
+    expect(optBLink?.targetId).toBe('pg-dest');
+
+    // Choose upload destination page explicitly in Connected Services
+    await selectNotionTarget('u8', 'pg-dest', storage);
+
+    // Rule 2: First upload creates 1 sub-page and saves link
+    const firstUpload = await uploadNoteToNotion('u8', sampleNote, {
+      fetchFn: mockFetch,
+      proxyUrl: null,
+      secretStorage: storage,
+      metaStorage: storage,
+    });
+    expect(firstUpload.pageId).toBe('created-subpage-1');
+    expect(firstUpload.isSyncedUpdate).toBe(false);
+
+    const savedLink = await loadNoteNotionLink('u8', 'note-sync-1', storage);
+    expect(savedLink?.notionPageId).toBe('created-subpage-1');
+    expect(savedLink?.targetId).toBe('pg-dest');
+
+    const postPagesAfterFirst = calls.filter(
+      (c) => c.url.endsWith('/pages') && c.method === 'POST'
+    );
+    expect(postPagesAfterFirst).toHaveLength(2);
+
+    // Rule 2: Subsequent upload or sync updates existing linked page without creating another sub-page
+    const updatedNote = {
+      ...sampleNote,
+      title: 'Updated Title',
+      content: [{ id: 'b1', type: 'paragraph' as const, content: 'Updated body' }],
+    };
+
+    const syncedViaUpload = await uploadNoteToNotion('u8', updatedNote, {
+      fetchFn: mockFetch,
+      proxyUrl: null,
+      secretStorage: storage,
+      metaStorage: storage,
+    });
+    expect(syncedViaUpload.isSyncedUpdate).toBe(true);
+    expect(syncedViaUpload.pageId).toBe('created-subpage-1');
+
+    const syncedDirectly = await syncNoteToNotion('u8', updatedNote, {
+      fetchFn: mockFetch,
+      proxyUrl: null,
+      secretStorage: storage,
+      metaStorage: storage,
+    });
+    expect(syncedDirectly.isSyncedUpdate).toBe(true);
+    expect(syncedDirectly.pageId).toBe('created-subpage-1');
+
+    const postPagesAfterSync = calls.filter(
+      (c) => c.url.endsWith('/pages') && c.method === 'POST'
+    );
+    expect(postPagesAfterSync).toHaveLength(2);
+
+    const patchPageCalls = calls.filter(
+      (c) => c.url.endsWith('/pages/created-subpage-1') && c.method === 'PATCH'
+    );
+    expect(patchPageCalls.length).toBeGreaterThanOrEqual(2);
+
+    const deleteOldBlockCalls = calls.filter(
+      (c) => c.url.endsWith('/blocks/old-block-1') && c.method === 'DELETE'
+    );
+    expect(deleteOldBlockCalls.length).toBeGreaterThanOrEqual(2);
+
+    const patchChildrenCalls = calls.filter(
+      (c) =>
+        c.url.endsWith('/blocks/created-subpage-1/children') &&
+        c.method === 'PATCH'
+    );
+    expect(patchChildrenCalls.length).toBeGreaterThanOrEqual(2);
   });
 });

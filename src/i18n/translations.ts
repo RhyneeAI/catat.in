@@ -120,6 +120,16 @@ export interface Translations {
     uploadingNotionBtn: string;
     uploadNotionSuccess: string;
     uploadNotionOffline: string;
+    syncNotionBtn: string;
+    syncingNotionBtn: string;
+    syncNotionSuccess: string;
+    uploadNotionPickerTitle: string;
+    uploadNotionPickerDesc: string;
+    uploadNotionNoTargetHint: string;
+    uploadNotionWorkspaceLabel: string;
+    uploadNotionTargetLabel: string;
+    uploadNotionConfirmBtn: string;
+    uploadNotionSelectTargetRequired: string;
     reorder: string;
     done: string;
     labelBtn: string;
@@ -235,6 +245,14 @@ export interface Translations {
     notionFreePlanLimit: string;
     notionActiveUploadBadge: string;
     notionSetDefaultBtn: string;
+    notionUploadTargetTitle: string;
+    notionUploadTargetUnset: string;
+    notionUploadTargetHint: string;
+    notionSelectTargetPlaceholder: string;
+    notionSearchTargetPlaceholder: string;
+    notionDisconnectConfirmTitle: string;
+    notionDisconnectConfirmDesc: string;
+    notionDisconnectConfirmBtn: string;
     networkSectionTitle: string;
     networkSectionDesc: string;
     offlineModeToggle: string;
@@ -390,6 +408,19 @@ export const translations: Record<AppLanguage, Translations> = {
       uploadingNotionBtn: 'Mengunggah...',
       uploadNotionSuccess: 'Berhasil diunggah ke Notion:',
       uploadNotionOffline: 'Sedang offline. Hubungkan internet untuk unggah ke Notion.',
+      syncNotionBtn: 'Sync Notion',
+      syncingNotionBtn: 'Menyinkronkan...',
+      syncNotionSuccess: 'Berhasil disinkronkan ke Notion:',
+      uploadNotionPickerTitle: 'Upload Catatan ke Notion',
+      uploadNotionPickerDesc:
+        'Pilih workspace dan halaman/database tujuan upload pertama. Setelah diunggah, pembaruan berikutnya cukup memakai Sync Notion.',
+      uploadNotionNoTargetHint:
+        'Belum ada halaman tujuan — pilih lewat daftar di bawah',
+      uploadNotionWorkspaceLabel: 'Workspace Notion',
+      uploadNotionTargetLabel: 'Tujuan Upload',
+      uploadNotionConfirmBtn: 'Upload ke Notion',
+      uploadNotionSelectTargetRequired:
+        'Pilih halaman atau database tujuan sebelum mengunggah.',
       reorder: 'Atur',
       done: 'Selesai',
       labelBtn: 'Label',
@@ -520,6 +551,16 @@ export const translations: Record<AppLanguage, Translations> = {
       notionFreePlanLimit: 'Maksimal 2 akun Notion terhubung (Paket Gratis)',
       notionActiveUploadBadge: 'Utama',
       notionSetDefaultBtn: 'Jadikan Utama',
+      notionUploadTargetTitle: 'Tujuan Upload (Wajib pilih 1):',
+      notionUploadTargetUnset: 'Belum dipilih',
+      notionUploadTargetHint:
+        'Pilih 1 halaman/database tujuan sebelum menggunakan Upload ke Notion dari editor.',
+      notionSelectTargetPlaceholder: 'Pilih halaman / database tujuan...',
+      notionSearchTargetPlaceholder: 'Cari halaman atau database...',
+      notionDisconnectConfirmTitle: 'Putuskan Koneksi Notion?',
+      notionDisconnectConfirmDesc:
+        'Koneksi ke workspace Notion berikut akan diputuskan. Catatan lokal Anda di Catat.in tetap aman:',
+      notionDisconnectConfirmBtn: 'Ya, Putuskan',
       networkSectionTitle: 'Mode Offline & Sinkronisasi',
       networkSectionDesc: 'Deteksi koneksi aktif ke server & antrean offline',
       offlineModeToggle: 'Paksa Mode Offline',
@@ -675,6 +716,19 @@ export const translations: Record<AppLanguage, Translations> = {
       uploadingNotionBtn: 'Uploading...',
       uploadNotionSuccess: 'Uploaded to Notion:',
       uploadNotionOffline: 'Offline right now. Reconnect to upload to Notion.',
+      syncNotionBtn: 'Sync Notion',
+      syncingNotionBtn: 'Syncing...',
+      syncNotionSuccess: 'Synced to Notion:',
+      uploadNotionPickerTitle: 'Upload Note to Notion',
+      uploadNotionPickerDesc:
+        'Choose a workspace and destination page/database for the first upload. Future edits can be synced directly via Sync Notion.',
+      uploadNotionNoTargetHint:
+        'Destination not set — select one from the list below',
+      uploadNotionWorkspaceLabel: 'Notion Workspace',
+      uploadNotionTargetLabel: 'Upload Destination',
+      uploadNotionConfirmBtn: 'Upload to Notion',
+      uploadNotionSelectTargetRequired:
+        'Select a destination page or database before uploading.',
       reorder: 'Reorder',
       done: 'Done',
       labelBtn: 'Label',
@@ -805,6 +859,16 @@ export const translations: Record<AppLanguage, Translations> = {
       notionFreePlanLimit: 'Maximum 2 Notion accounts connected (Free Plan)',
       notionActiveUploadBadge: 'Default',
       notionSetDefaultBtn: 'Set Default',
+      notionUploadTargetTitle: 'Upload Destination (Pick 1):',
+      notionUploadTargetUnset: 'Not selected',
+      notionUploadTargetHint:
+        'Select 1 destination page/database before uploading notes from the editor.',
+      notionSelectTargetPlaceholder: 'Select destination page / database...',
+      notionSearchTargetPlaceholder: 'Search page or database...',
+      notionDisconnectConfirmTitle: 'Disconnect Notion?',
+      notionDisconnectConfirmDesc:
+        'This Notion workspace will be disconnected. Your local notes in Catat.in remain safe:',
+      notionDisconnectConfirmBtn: 'Disconnect',
       networkSectionTitle: 'Offline Mode & Sync',
       networkSectionDesc: 'Strict server reachability probe & offline outbox queue',
       offlineModeToggle: 'Force Offline Mode',

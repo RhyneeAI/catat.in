@@ -9,6 +9,18 @@ const NOTION_TOKEN_PREFIX = 'catatin_notion_token_';
 const NOTION_META_PREFIX = 'catatin_notion_meta_';
 const NOTION_PAGES_PREFIX = 'catatin_notion_pages_';
 const NOTION_PAGE_DOC_PREFIX = 'catatin_notion_page_doc_';
+const NOTION_NOTE_LINKS_PREFIX = 'catatin_notion_note_links_';
+
+export interface NoteNotionLink {
+  noteId: string;
+  notionPageId: string;
+  accountId: string;
+  workspaceName: string;
+  targetId: string;
+  targetTitle: string;
+  url: string | null;
+  syncedAt: string;
+}
 
 export type NotionFetchFn = typeof fetch;
 
@@ -676,6 +688,33 @@ function normalizeNotionAccounts(
   return [];
 }
 
+/**
+ * Returns normalized connected Notion accounts, optionally placing the active/default
+ * workspace first while preserving the relative order of remaining accounts.
+ */
+export function getOrderedNotionAccounts(
+  state?: NotionConnectionState | null,
+  prioritizeDefault = true
+): NotionAccountConnection[] {
+  if (!state) return [];
+  const accounts = normalizeNotionAccounts(state);
+  if (!prioritizeDefault || accounts.length <= 1 || !state.activeAccountId) {
+    return accounts;
+  }
+  const defaultIdx = accounts.findIndex(
+    (acct) => acct.accountId === state.activeAccountId
+  );
+  if (defaultIdx <= 0) {
+    return accounts;
+  }
+  const defaultAccount = accounts[defaultIdx];
+  return [
+    defaultAccount,
+    ...accounts.slice(0, defaultIdx),
+    ...accounts.slice(defaultIdx + 1),
+  ];
+}
+
 function buildStateFromAccounts(
   accounts: NotionAccountConnection[],
   preferredActiveId?: string | null
@@ -803,16 +842,20 @@ export async function connectNotionWithToken(
     accountId,
     workspaceName,
   }));
-  const firstTarget = targets[0] ?? null;
+  const existingAcct =
+    existingIndex >= 0 ? existingAccounts[existingIndex] : null;
+  const retainedTarget = existingAcct?.selectedTargetId
+    ? targets.find((t) => t.id === existingAcct.selectedTargetId) ?? null
+    : null;
 
   const accountRecord: NotionAccountConnection = {
     accountId,
     workspaceName,
     botName,
-    selectedTargetId: firstTarget ? firstTarget.id : null,
-    selectedTargetTitle: firstTarget ? firstTarget.title : null,
+    selectedTargetId: retainedTarget ? retainedTarget.id : null,
+    selectedTargetTitle: retainedTarget ? retainedTarget.title : null,
     targets,
-    connectedAt: new Date().toISOString(),
+    connectedAt: existingAcct?.connectedAt ?? new Date().toISOString(),
   };
 
   const nextAccounts =
@@ -920,8 +963,9 @@ export async function refreshNotionTargets(
   }));
   const prevSelectedId =
     matchedAccount?.selectedTargetId ?? existing.selectedTargetId;
-  const retained = targets.find((t) => t.id === prevSelectedId);
-  const fallback = retained ?? targets[0] ?? null;
+  const retained = prevSelectedId
+    ? targets.find((t) => t.id === prevSelectedId) ?? null
+    : null;
 
   const updatedAccounts: NotionAccountConnection[] =
     existingAccounts.length > 0
@@ -930,8 +974,8 @@ export async function refreshNotionTargets(
           ? {
             ...a,
             targets,
-            selectedTargetId: fallback ? fallback.id : null,
-            selectedTargetTitle: fallback ? fallback.title : null,
+            selectedTargetId: retained ? retained.id : null,
+            selectedTargetTitle: retained ? retained.title : null,
           }
           : a
       )
@@ -941,8 +985,8 @@ export async function refreshNotionTargets(
           workspaceName,
           botName: existing.botName || 'CATAT.IN Integration',
           targets,
-          selectedTargetId: fallback ? fallback.id : null,
-          selectedTargetTitle: fallback ? fallback.title : null,
+          selectedTargetId: retained ? retained.id : null,
+          selectedTargetTitle: retained ? retained.title : null,
           connectedAt: existing.connectedAt || new Date().toISOString(),
         },
       ];
@@ -958,27 +1002,31 @@ export async function refreshNotionTargets(
 export async function selectNotionTarget(
   userId: string,
   targetId: string,
-  metaStorage: StorageAdapter = createAdaptiveStorage()
+  metaStorage: StorageAdapter = createAdaptiveStorage(),
+  accountId?: string
 ): Promise<NotionConnectionState> {
   const existing = await loadNotionConnection(userId, metaStorage);
   const accounts = normalizeNotionAccounts(existing);
-  let matchedAccountId = existing.activeAccountId ?? null;
 
-  const updatedAccounts = accounts.map((acct) => {
-    const matched = acct.targets.find((item) => item.id === targetId);
-    if (matched) {
-      matchedAccountId = acct.accountId;
-      return {
-        ...acct,
-        selectedTargetId: matched.id,
-        selectedTargetTitle: matched.title,
-      };
-    }
-    return acct;
-  });
-
-  if (updatedAccounts.length > 0) {
-    const nextState = buildStateFromAccounts(updatedAccounts, matchedAccountId);
+  if (accounts.length > 0) {
+    const updatedAccounts = accounts.map((acct) => {
+      if (accountId && acct.accountId !== accountId) {
+        return acct;
+      }
+      const matched = acct.targets.find((item) => item.id === targetId);
+      if (matched) {
+        return {
+          ...acct,
+          selectedTargetId: matched.id,
+          selectedTargetTitle: matched.title,
+        };
+      }
+      return acct;
+    });
+    const nextState = buildStateFromAccounts(
+      updatedAccounts,
+      existing.activeAccountId ?? accountId ?? null
+    );
     await persistNotionConnection(userId, nextState, metaStorage);
     return nextState;
   }
@@ -1336,6 +1384,63 @@ export interface UploadNoteToNotionResult {
   url: string | null;
   title: string;
   targetTitle: string;
+  workspaceName?: string;
+  isSyncedUpdate?: boolean;
+}
+
+async function loadNoteNotionLinksMap(
+  userId: string,
+  metaStorage: StorageAdapter = createAdaptiveStorage()
+): Promise<Record<string, NoteNotionLink>> {
+  if (!userId) return {};
+  const raw = await metaStorage.getItem(`${NOTION_NOTE_LINKS_PREFIX}${userId}`);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object'
+      ? (parsed as Record<string, NoteNotionLink>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function loadNoteNotionLink(
+  userId: string,
+  noteId: string,
+  metaStorage: StorageAdapter = createAdaptiveStorage()
+): Promise<NoteNotionLink | null> {
+  if (!userId || !noteId) return null;
+  const map = await loadNoteNotionLinksMap(userId, metaStorage);
+  return map[noteId] ?? null;
+}
+
+export async function saveNoteNotionLink(
+  userId: string,
+  link: NoteNotionLink,
+  metaStorage: StorageAdapter = createAdaptiveStorage()
+): Promise<void> {
+  const map = await loadNoteNotionLinksMap(userId, metaStorage);
+  map[link.noteId] = link;
+  await metaStorage.setItem(
+    `${NOTION_NOTE_LINKS_PREFIX}${userId}`,
+    JSON.stringify(map)
+  );
+}
+
+export async function clearNoteNotionLink(
+  userId: string,
+  noteId: string,
+  metaStorage: StorageAdapter = createAdaptiveStorage()
+): Promise<void> {
+  const map = await loadNoteNotionLinksMap(userId, metaStorage);
+  if (noteId in map) {
+    delete map[noteId];
+    await metaStorage.setItem(
+      `${NOTION_NOTE_LINKS_PREFIX}${userId}`,
+      JSON.stringify(map)
+    );
+  }
 }
 
 export type NotionAppendBlockType =
@@ -1528,33 +1633,54 @@ async function updateCachedDocState(
 export async function uploadNoteToNotion(
   userId: string,
   note: Note,
-  options: NotionMethodStorageOptions & { targetId?: string } = {}
+  options: NotionMethodStorageOptions & {
+    targetId?: string;
+    forceNewPage?: boolean;
+  } = {}
 ): Promise<UploadNoteToNotionResult> {
   const secretStorage = options.secretStorage ?? createNotionSecretStorage();
   const metaStorage = options.metaStorage ?? createAdaptiveStorage();
+
+  if (!options.forceNewPage) {
+    const existingLink = await loadNoteNotionLink(userId, note.id, metaStorage);
+    if (existingLink) {
+      return syncNoteToNotion(userId, note, options);
+    }
+  }
+
   const connection = await loadNotionConnection(userId, metaStorage);
   if (!connection.connected) {
     throw new Error('Notion integration is not connected yet.');
   }
 
-  const chosenId = options.targetId ?? connection.selectedTargetId;
   const allAccounts = normalizeNotionAccounts(connection);
-  const activeAcct =
-    allAccounts.find((a) => a.accountId === (options.accountId ?? connection.activeAccountId)) ??
-    allAccounts[0];
-  let target: NotionWorkspaceTarget | undefined =
-    activeAcct?.targets.find((t) => t.id === chosenId) ??
-    connection.targets.find((t) => t.id === chosenId);
-  if (!target) {
-    for (const acct of allAccounts) {
-      target = acct.targets.find((t) => t.id === chosenId);
-      if (target) break;
-    }
+  const chosenAcct =
+    allAccounts.find(
+      (a) => a.accountId === (options.accountId ?? connection.activeAccountId)
+    ) ?? allAccounts[0];
+
+  const chosenId =
+    options.targetId ??
+    chosenAcct?.selectedTargetId ??
+    (options.accountId ? null : connection.selectedTargetId);
+
+  if (!chosenId) {
+    throw new Error(
+      'No upload destination page selected for this Notion account. Please select 1 target page in Connected Services first.'
+    );
   }
-  target = target ?? activeAcct?.targets[0] ?? connection.targets[0];
+
+  const target: NotionWorkspaceTarget | null =
+    chosenAcct?.targets.find((t) => t.id === chosenId) ??
+    connection.targets.find((t) => t.id === chosenId) ??
+    null;
 
   const resolvedAccountId =
-    target?.accountId ?? options.accountId ?? connection.activeAccountId ?? undefined;
+    target?.accountId ??
+    options.accountId ??
+    chosenAcct?.accountId ??
+    connection.activeAccountId ??
+    undefined;
   const token = await resolveNotionTokenOrThrow(
     userId,
     secretStorage,
@@ -1564,7 +1690,7 @@ export async function uploadNoteToNotion(
 
   if (!target) {
     throw new Error(
-      'No shared Notion page or database selected. Share a target in Notion first.'
+      'Selected Notion destination target was not found. Refresh targets in Connected Services and pick a page again.'
     );
   }
 
@@ -1642,6 +1768,29 @@ export async function uploadNoteToNotion(
     );
   }
 
+  const workspaceName =
+    chosenAcct?.workspaceName ||
+    target.workspaceName ||
+    connection.workspaceName ||
+    'Notion';
+
+  if (createdPageId) {
+    await saveNoteNotionLink(
+      userId,
+      {
+        noteId: note.id,
+        notionPageId: createdPageId,
+        accountId: resolvedAccountId || 'default',
+        workspaceName,
+        targetId: target.id,
+        targetTitle: target.title,
+        url: createdUrl,
+        syncedAt: new Date().toISOString(),
+      },
+      metaStorage
+    );
+  }
+
   // Refresh cached page list silently if possible
   await fetchNotionPages(userId, options).catch(() => undefined);
 
@@ -1650,6 +1799,167 @@ export async function uploadNoteToNotion(
     url: createdUrl,
     title: safeTitle,
     targetTitle: target.title,
+    workspaceName,
+    isSyncedUpdate: false,
+  };
+}
+
+export async function syncNoteToNotion(
+  userId: string,
+  note: Note,
+  options: NotionMethodStorageOptions = {}
+): Promise<UploadNoteToNotionResult> {
+  const secretStorage = options.secretStorage ?? createNotionSecretStorage();
+  const metaStorage = options.metaStorage ?? createAdaptiveStorage();
+  const link = await loadNoteNotionLink(userId, note.id, metaStorage);
+
+  if (!link) {
+    return uploadNoteToNotion(userId, note, { ...options, forceNewPage: true });
+  }
+
+  const token = await resolveNotionTokenOrThrow(
+    userId,
+    secretStorage,
+    metaStorage,
+    link.accountId
+  );
+
+  // Verify linked page still exists and is not archived/trashed
+  let titlePropKey = 'title';
+  try {
+    const pageMeta = await notionApiRequest<Record<string, unknown>>(
+      `/pages/${link.notionPageId}`,
+      'GET',
+      token,
+      undefined,
+      options
+    );
+    if (pageMeta.archived === true || pageMeta.in_trash === true) {
+      await clearNoteNotionLink(userId, note.id, metaStorage);
+      return uploadNoteToNotion(userId, note, {
+        ...options,
+        accountId: link.accountId,
+        targetId: link.targetId,
+        forceNewPage: true,
+      });
+    }
+    if (pageMeta.properties && typeof pageMeta.properties === 'object') {
+      for (const [k, v] of Object.entries(
+        pageMeta.properties as Record<string, unknown>
+      )) {
+        if (
+          v &&
+          typeof v === 'object' &&
+          (v as { type?: unknown }).type === 'title'
+        ) {
+          titlePropKey = k;
+          break;
+        }
+      }
+    }
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message.toLowerCase() : '';
+    if (msg.includes('could not find page') || msg.includes('404')) {
+      await clearNoteNotionLink(userId, note.id, metaStorage);
+      return uploadNoteToNotion(userId, note, {
+        ...options,
+        accountId: link.accountId,
+        targetId: link.targetId,
+        forceNewPage: true,
+      });
+    }
+  }
+
+  const safeTitle = (note.title || 'Untitled Note').trim().slice(0, 200);
+  await notionApiRequest<Record<string, unknown>>(
+    `/pages/${link.notionPageId}`,
+    'PATCH',
+    token,
+    {
+      properties: {
+        [titlePropKey]: {
+          title: toNotionRichText(safeTitle),
+        },
+      },
+    },
+    options
+  );
+
+  // Replace existing top-level blocks with updated note blocks
+  const existingBlockIds: string[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < 5; page += 1) {
+    const query: string = cursor
+      ? `/blocks/${link.notionPageId}/children?page_size=100&start_cursor=${encodeURIComponent(cursor)}`
+      : `/blocks/${link.notionPageId}/children?page_size=100`;
+    const res = await notionApiRequest<Record<string, unknown>>(
+      query,
+      'GET',
+      token,
+      undefined,
+      options
+    );
+    if (Array.isArray(res.results)) {
+      for (const item of res.results) {
+        if (item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string') {
+          existingBlockIds.push(String((item as { id: string }).id));
+        }
+      }
+    }
+    if (res.has_more && typeof res.next_cursor === 'string') {
+      cursor = res.next_cursor;
+    } else {
+      break;
+    }
+  }
+
+  for (let i = 0; i < existingBlockIds.length; i += 5) {
+    const batch = existingBlockIds.slice(i, i + 5);
+    await Promise.all(
+      batch.map((blkId) =>
+        notionApiRequest<Record<string, unknown>>(
+          `/blocks/${blkId}`,
+          'DELETE',
+          token,
+          undefined,
+          options
+        ).catch(() => undefined)
+      )
+    );
+  }
+
+  const nextBlocks = convertNoteBlocksToNotionBlocks(note.content);
+  for (let offset = 0; offset < nextBlocks.length; offset += 100) {
+    const chunk = nextBlocks.slice(offset, offset + 100);
+    await notionApiRequest<Record<string, unknown>>(
+      `/blocks/${link.notionPageId}/children`,
+      'PATCH',
+      token,
+      { children: chunk },
+      options
+    );
+  }
+
+  await saveNoteNotionLink(
+    userId,
+    {
+      ...link,
+      syncedAt: new Date().toISOString(),
+    },
+    metaStorage
+  );
+  await metaStorage.removeItem(
+    `${NOTION_PAGE_DOC_PREFIX}${userId}_${link.notionPageId}`
+  );
+  await fetchNotionPages(userId, options).catch(() => undefined);
+
+  return {
+    pageId: link.notionPageId,
+    url: link.url,
+    title: safeTitle,
+    targetTitle: link.targetTitle,
+    workspaceName: link.workspaceName,
+    isSyncedUpdate: true,
   };
 }
 
@@ -2010,6 +2320,17 @@ export async function disconnectNotion(
         `${NOTION_PAGES_PREFIX}${userId}`,
         JSON.stringify(filteredPages)
       );
+      const linksMap = await loadNoteNotionLinksMap(userId, metaStorage);
+      const nextLinks: Record<string, NoteNotionLink> = {};
+      for (const [nId, lnk] of Object.entries(linksMap)) {
+        if (lnk.accountId !== accountId) {
+          nextLinks[nId] = lnk;
+        }
+      }
+      await metaStorage.setItem(
+        `${NOTION_NOTE_LINKS_PREFIX}${userId}`,
+        JSON.stringify(nextLinks)
+      );
       return nextState;
     }
   }
@@ -2020,5 +2341,6 @@ export async function disconnectNotion(
   await secretStorage.removeItem(`${NOTION_TOKEN_PREFIX}${userId}`);
   await metaStorage.removeItem(`${NOTION_META_PREFIX}${userId}`);
   await metaStorage.removeItem(`${NOTION_PAGES_PREFIX}${userId}`);
+  await metaStorage.removeItem(`${NOTION_NOTE_LINKS_PREFIX}${userId}`);
   return DEFAULT_NOTION_CONNECTION;
 }
