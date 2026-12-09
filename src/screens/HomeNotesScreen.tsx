@@ -227,7 +227,9 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
       const badge = getNotePrimaryBadge(note);
       const badgeColors = resolveBadgeColors(badge.variant, mode);
       const hasFailedImg = Boolean(failedImages[note.id]);
+      const hasGalleryImage = Boolean(summary.firstImage && !hasFailedImg);
       const isSelected = selectedIds.includes(note.id);
+      const isGrid = layoutMode === 'grid';
 
       return (
         <Sortable.Touchable
@@ -236,6 +238,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
           }
           style={[
             styles.noteCard,
+            isGrid && styles.noteCardGridGallery,
             {
               backgroundColor: cardBg,
               borderColor: theme.colors.border,
@@ -253,78 +256,12 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
               ]}
             />
           ) : null}
-          {/* Card Header: Title + Pin or Batch Selection Indicator */}
-          <View style={styles.cardHeaderRow}>
-            <Text
-              numberOfLines={2}
-              style={[styles.cardTitle, { color: theme.colors.textPrimary }]}
-            >
-              {note.title || t.common.untitledNote}
-            </Text>
-            {selectionMode ? (
-              <View
-                style={[
-                  styles.selectCheckBadge,
-                  {
-                    backgroundColor: isSelected
-                      ? theme.colors.danger
-                      : theme.colors.surfaceMuted,
-                    borderColor: isSelected
-                      ? theme.colors.danger
-                      : theme.colors.border,
-                  },
-                ]}
-              >
-                {isSelected ? (
-                  <Feather name="check" size={11} color="#FFFFFF" />
-                ) : null}
-              </View>
-            ) : (
-              <Sortable.Touchable
-                onTap={() => onTogglePinNote(note)}
-                style={styles.pinButton}
-              >
-                <FontAwesome5
-                  name="thumbtack"
-                  size={12}
-                  color={
-                    note.is_pinned
-                      ? theme.colors.primaryDeep
-                      : theme.colors.textMuted
-                  }
-                />
-              </Sortable.Touchable>
-            )}
-          </View>
 
-          {/* Bootstrap Colored Category Badge */}
-          <View style={styles.categoryBadgeRow}>
-            <View
-              style={[
-                styles.categoryBadge,
-                {
-                  backgroundColor: badgeColors.background,
-                  borderColor: badgeColors.border,
-                  borderWidth: 1,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.categoryBadgeText,
-                  { color: badgeColors.text },
-                ]}
-              >
-                {translateCategoryName(badge.name, language)}
-              </Text>
-            </View>
-          </View>
-
-          {/* Image Thumbnail Preview if available */}
-          {summary.firstImage && !hasFailedImg ? (
+          {/* Photo Gallery Edge-to-Edge Top Cover in Grid Mode */}
+          {isGrid && hasGalleryImage && summary.firstImage ? (
             <Image
               source={{ uri: summary.firstImage.url }}
-              style={styles.cardThumbnail}
+              style={styles.cardGalleryCover}
               resizeMode="cover"
               onError={() =>
                 setFailedImages((prev) => ({ ...prev, [note.id]: true }))
@@ -332,70 +269,160 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
             />
           ) : null}
 
-          {/* Dynamic Body Preview: Checklist / Bullets / Snippet */}
-          <View style={styles.cardPreviewArea}>
-            {summary.checklistItems.length > 0 ? (
-              summary.checklistItems.map((item) => (
-                <View key={item.id} style={styles.checklistRow}>
-                  <View
-                    style={[
-                      styles.miniCheckbox,
-                      {
-                        backgroundColor: item.checked
-                          ? theme.colors.primaryDeep
-                          : 'transparent',
-                        borderColor: item.checked
-                          ? theme.colors.primaryDeep
-                          : theme.colors.textMuted,
-                      },
-                    ]}
-                  >
-                    {item.checked ? (
-                      <Feather name="check" size={9} color="#FFFFFF" />
-                    ) : null}
-                  </View>
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.checklistText,
-                      {
-                        color: item.checked
-                          ? theme.colors.textMuted
-                          : theme.colors.textSecondary,
-                        textDecorationLine: item.checked
-                          ? 'line-through'
-                          : 'none',
-                      },
-                    ]}
-                  >
-                    {item.text}
-                  </Text>
-                </View>
-              ))
-            ) : summary.bulletItems.length > 0 ? (
-              summary.bulletItems.map((bullet, idx) => (
-                <Text
-                  key={idx}
-                  numberOfLines={2}
+          <View style={styles.cardContentTop}>
+            {/* Card Header: Title + Pin or Batch Selection Indicator */}
+            <View style={styles.cardHeaderRow}>
+              <Text
+                numberOfLines={2}
+                style={[styles.cardTitle, { color: theme.colors.textPrimary }]}
+              >
+                {note.title || t.common.untitledNote}
+              </Text>
+              {selectionMode ? (
+                <View
                   style={[
-                    styles.bulletText,
+                    styles.selectCheckBadge,
+                    {
+                      backgroundColor: isSelected
+                        ? theme.colors.danger
+                        : theme.colors.surfaceMuted,
+                      borderColor: isSelected
+                        ? theme.colors.danger
+                        : theme.colors.border,
+                    },
+                  ]}
+                >
+                  {isSelected ? (
+                    <Feather name="check" size={11} color="#FFFFFF" />
+                  ) : null}
+                </View>
+              ) : (
+                <Sortable.Touchable
+                  onTap={() => onTogglePinNote(note)}
+                  style={styles.pinButton}
+                >
+                  <FontAwesome5
+                    name="thumbtack"
+                    size={12}
+                    color={
+                      note.is_pinned
+                        ? theme.colors.primaryDeep
+                        : theme.colors.textMuted
+                    }
+                  />
+                </Sortable.Touchable>
+              )}
+            </View>
+
+            {/* Bootstrap Colored Category Badge */}
+            <View style={styles.categoryBadgeRow}>
+              <View
+                style={[
+                  styles.categoryBadge,
+                  {
+                    backgroundColor: badgeColors.background,
+                    borderColor: badgeColors.border,
+                    borderWidth: 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.categoryBadgeText,
+                    { color: badgeColors.text },
+                  ]}
+                >
+                  {translateCategoryName(badge.name, language)}
+                </Text>
+              </View>
+            </View>
+
+            {/* Image Thumbnail Preview in List Mode */}
+            {!isGrid && hasGalleryImage && summary.firstImage ? (
+              <Image
+                source={{ uri: summary.firstImage.url }}
+                style={styles.cardThumbnail}
+                resizeMode="cover"
+                onError={() =>
+                  setFailedImages((prev) => ({ ...prev, [note.id]: true }))
+                }
+              />
+            ) : null}
+
+            {/* Dynamic Body Preview: Checklist / Bullets / Snippet */}
+            <View
+              style={[
+                styles.cardPreviewArea,
+                isGrid && hasGalleryImage && styles.cardPreviewCompact,
+              ]}
+            >
+              {summary.checklistItems.length > 0 ? (
+                summary.checklistItems
+                  .slice(0, isGrid && hasGalleryImage ? 2 : 4)
+                  .map((item) => (
+                    <View key={item.id} style={styles.checklistRow}>
+                      <View
+                        style={[
+                          styles.miniCheckbox,
+                          {
+                            backgroundColor: item.checked
+                              ? theme.colors.primaryDeep
+                              : 'transparent',
+                            borderColor: item.checked
+                              ? theme.colors.primaryDeep
+                              : theme.colors.textMuted,
+                          },
+                        ]}
+                      >
+                        {item.checked ? (
+                          <Feather name="check" size={9} color="#FFFFFF" />
+                        ) : null}
+                      </View>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.checklistText,
+                          {
+                            color: item.checked
+                              ? theme.colors.textMuted
+                              : theme.colors.textSecondary,
+                            textDecorationLine: item.checked
+                              ? 'line-through'
+                              : 'none',
+                          },
+                        ]}
+                      >
+                        {item.text}
+                      </Text>
+                    </View>
+                  ))
+              ) : summary.bulletItems.length > 0 ? (
+                summary.bulletItems
+                  .slice(0, isGrid && hasGalleryImage ? 2 : 3)
+                  .map((bullet, idx) => (
+                    <Text
+                      key={idx}
+                      numberOfLines={isGrid && hasGalleryImage ? 1 : 2}
+                      style={[
+                        styles.bulletText,
+                        { color: theme.colors.textSecondary },
+                      ]}
+                    >
+                      • {bullet}
+                    </Text>
+                  ))
+              ) : (
+                <Text
+                  numberOfLines={isGrid && hasGalleryImage ? 2 : 4}
+                  style={[
+                    styles.snippetText,
                     { color: theme.colors.textSecondary },
                   ]}
                 >
-                  • {bullet}
+                  {summary.snippet || t.home.tapToWrite}
                 </Text>
-              ))
-            ) : (
-              <Text
-                numberOfLines={4}
-                style={[
-                  styles.snippetText,
-                  { color: theme.colors.textSecondary },
-                ]}
-              >
-                {summary.snippet || t.home.tapToWrite}
-              </Text>
-            )}
+              )}
+            </View>
           </View>
 
           {/* Card Footer: Timestamp + Monochrome Type Indicator */}
@@ -423,6 +450,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
     [
       failedImages,
       language,
+      layoutMode,
       mode,
       onSelectNote,
       onTogglePinNote,
@@ -1379,6 +1407,21 @@ const styles = StyleSheet.create({
     padding: 14,
     borderWidth: 1,
   },
+  noteCardGridGallery: {
+    minHeight: 156,
+    maxHeight: 272,
+    justifyContent: 'space-between',
+  },
+  cardContentTop: {
+    flexShrink: 1,
+    overflow: 'hidden',
+  },
+  cardGalleryCover: {
+    height: 112,
+    marginHorizontal: -14,
+    marginTop: -14,
+    marginBottom: 10,
+  },
   cardHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1413,14 +1456,19 @@ const styles = StyleSheet.create({
   },
   cardThumbnail: {
     width: '100%',
-    height: 76,
+    height: 92,
     borderRadius: 10,
     marginBottom: 8,
   },
   cardPreviewArea: {
-    minHeight: 48,
-    marginBottom: 10,
+    minHeight: 40,
+    marginBottom: 8,
     gap: 5,
+    overflow: 'hidden',
+  },
+  cardPreviewCompact: {
+    minHeight: 24,
+    marginBottom: 6,
   },
   checklistRow: {
     flexDirection: 'row',
