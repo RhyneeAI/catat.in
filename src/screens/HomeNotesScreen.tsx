@@ -14,7 +14,9 @@ import {
 import { Feather, FontAwesome5 } from '@expo/vector-icons';
 import Animated, { FadeInDown, useAnimatedRef } from 'react-native-reanimated';
 import Sortable, { SortableGridRenderItem } from 'react-native-sortables';
+import { DismissibleModalBackdrop } from '../components/DismissibleModalBackdrop';
 import { NoteBackgroundPattern } from '../components/NoteBackgroundPattern';
+import { NotionLogo } from '../components/NotionLogo';
 import { ScalePressable } from '../components/ScalePressable';
 import { HomeNotesSkeleton } from '../components/SkeletonLoader';
 import { useLanguage } from '../context/LanguageContext';
@@ -35,6 +37,10 @@ import {
   resolveBadgeColors,
   resolveNoteCardBackground,
 } from '../theme/theme';
+import {
+  NotionConnectionState,
+  NotionWorkspaceTarget,
+} from '../services/notionService';
 import { Category, LayoutMode, Note } from '../types/models';
 
 interface HomeNotesScreenProps {
@@ -42,6 +48,9 @@ interface HomeNotesScreenProps {
   categories: Category[];
   layoutMode: LayoutMode;
   isLoading?: boolean;
+  notionConnection?: NotionConnectionState;
+  notionPages?: NotionWorkspaceTarget[];
+  onSyncAll?: () => Promise<void>;
   onToggleLayoutMode: () => void;
   onSelectNote: (note: Note) => void;
   onCreateNote: () => void;
@@ -52,7 +61,7 @@ interface HomeNotesScreenProps {
     reorderedNotes: Note[]
   ) => void;
   onCreateCategory: (name: string) => Promise<void>;
-  onNavigateTab: (tab: 'notes' | 'compose' | 'trash' | 'profile') => void;
+  onNavigateTab: (tab: 'notes' | 'notion' | 'trash' | 'profile') => void;
   userInitials?: string;
   avatarUrl?: string | null;
 }
@@ -70,6 +79,9 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
   categories,
   layoutMode,
   isLoading = false,
+  notionConnection,
+  notionPages = [],
+  onSyncAll,
   onToggleLayoutMode,
   onSelectNote,
   onCreateNote,
@@ -546,14 +558,19 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                 </View>
               ) : (
                 <ScalePressable
-                  onPress={() => void checkNow(true)}
+                  onPress={async () => {
+                    const online = await checkNow(true);
+                    if (online && onSyncAll) {
+                      await onSyncAll();
+                    }
+                  }}
                   style={[
                     styles.networkStatusPill,
                     {
                       backgroundColor:
                         netStatus === 'offline'
                           ? '#FEF3C7'
-                          : theme.colors.surfaceMuted,
+                          : theme.colors.calloutBackground,
                       borderColor:
                         netStatus === 'offline'
                           ? '#F59E0B'
@@ -567,15 +584,26 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                       color={theme.colors.primaryDeep}
                     />
                   ) : (
-                    <View
-                      style={[
-                        styles.networkStatusDot,
-                        {
-                          backgroundColor:
-                            netStatus === 'online' ? '#16A34A' : '#D97706',
-                        },
-                      ]}
-                    />
+                    <>
+                      <View
+                        style={[
+                          styles.networkStatusDot,
+                          {
+                            backgroundColor:
+                              netStatus === 'online' ? '#16A34A' : '#D97706',
+                          },
+                        ]}
+                      />
+                      <FontAwesome5
+                        name="cloud"
+                        size={10}
+                        color={
+                          netStatus === 'offline'
+                            ? '#92400E'
+                            : theme.colors.primaryDeep
+                        }
+                      />
+                    </>
                   )}
                   <Text
                     style={[
@@ -584,7 +612,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                         color:
                           netStatus === 'offline'
                             ? '#92400E'
-                            : theme.colors.textSecondary,
+                            : theme.colors.primaryDeep,
                       },
                     ]}
                   >
@@ -593,7 +621,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                       : netStatus === 'checking'
                       ? t.home.statusChecking
                       : netStatus === 'online'
-                      ? t.home.statusOnline
+                      ? t.home.synced
                       : t.home.statusOffline}
                     {pendingSyncCount > 0 ? ` (${pendingSyncCount})` : ''}
                   </Text>
@@ -772,28 +800,6 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                   {t.home.addCategory}
                 </Text>
               </ScalePressable>
-
-              <View
-                style={[
-                  styles.syncedBadge,
-                  { backgroundColor: theme.colors.calloutBackground },
-                ]}
-              >
-                <FontAwesome5
-                  name="cloud"
-                  size={11}
-                  color={theme.colors.primaryDeep}
-                  style={{ marginRight: 5 }}
-                />
-                <Text
-                  style={[
-                    styles.syncedBadgeText,
-                    { color: theme.colors.primaryDeep },
-                  ]}
-                >
-                  {t.home.synced}
-                </Text>
-              </View>
             </ScrollView>
 
             {/* PINNED Section (Hold & Drag Sortable Grid/List) */}
@@ -991,6 +997,91 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                 </>
               )}
             </Animated.View>
+
+            {/* Separate NOTION Section: opens dedicated Notion Workspace screen */}
+            <Animated.View
+              entering={FadeInDown.delay(120).duration(240)}
+              style={styles.sectionBlock}
+            >
+              <View style={styles.sectionHeaderRow}>
+                <Text
+                  style={[
+                    styles.sectionHeaderTitle,
+                    { color: theme.colors.textSecondary },
+                  ]}
+                >
+                  {t.home.notionSectionTitle}
+                </Text>
+                {notionConnection?.connected ? (
+                  <View
+                    style={[
+                      styles.sectionCountBadge,
+                      { backgroundColor: theme.colors.chipBackground },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.sectionCountText,
+                        { color: theme.colors.primaryDeep },
+                      ]}
+                    >
+                      {notionPages.length}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+
+              <ScalePressable
+                onPress={() => onNavigateTab('notion')}
+                style={[
+                  styles.notionConnectBanner,
+                  {
+                    backgroundColor: theme.colors.surface,
+                    borderColor: theme.colors.border,
+                  },
+                ]}
+              >
+                <View style={styles.notionLauncherLeft}>
+                  <NotionLogo size={38} />
+                  <View style={styles.notionConnectInfo}>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.notionConnectTitle,
+                        { color: theme.colors.textPrimary },
+                      ]}
+                    >
+                      {notionConnection?.connected
+                        ? notionConnection.workspaceName || t.home.notionHubTitle
+                        : t.home.notionConnectHintTitle}
+                    </Text>
+                    <Text
+                      numberOfLines={2}
+                      style={[
+                        styles.notionConnectDesc,
+                        { color: theme.colors.textMuted },
+                      ]}
+                    >
+                      {notionConnection?.connected
+                        ? t.home.notionLiveSyncBadge
+                        : t.home.notionConnectHintDesc}
+                    </Text>
+                  </View>
+                </View>
+                <View
+                  style={[
+                    styles.notionSetupBtn,
+                    { backgroundColor: theme.colors.primaryHighlight },
+                  ]}
+                >
+                  <Feather
+                    name="chevron-right"
+                    size={16}
+                    color={theme.colors.primaryDeep}
+                  />
+                </View>
+              </ScalePressable>
+            </Animated.View>
           </>
         )}
       </Animated.ScrollView>
@@ -1064,7 +1155,10 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
         animationType="fade"
         onRequestClose={() => setCategoryModalVisible(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <DismissibleModalBackdrop
+          onDismiss={() => setCategoryModalVisible(false)}
+          style={styles.modalBackdrop}
+        >
           <View
             style={[
               styles.modalCard,
@@ -1124,7 +1218,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
               </ScalePressable>
             </View>
           </View>
-        </View>
+        </DismissibleModalBackdrop>
       </Modal>
     </View>
   );
@@ -1395,6 +1489,18 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILIES.medium,
     marginTop: 2,
   },
+  bottomNavNotionIcon: {
+    width: 18,
+    height: 18,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bottomNavNotionLetter: {
+    fontSize: 10,
+    fontFamily: FONT_FAMILIES.extrabold,
+  },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(15,23,42,0.55)',
@@ -1506,5 +1612,53 @@ const styles = StyleSheet.create({
   networkStatusText: {
     fontSize: 10.5,
     fontFamily: FONT_FAMILIES.bold,
+  },
+  notionLauncherLeft: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  notionLauncherIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notionLauncherLetter: {
+    fontSize: 17,
+    fontFamily: FONT_FAMILIES.extrabold,
+  },
+  notionConnectBanner: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  notionConnectInfo: {
+    flex: 1,
+  },
+  notionConnectTitle: {
+    fontSize: 13,
+    fontFamily: FONT_FAMILIES.bold,
+    marginBottom: 2,
+  },
+  notionConnectDesc: {
+    fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.regular,
+    lineHeight: 16,
+  },
+  notionSetupBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

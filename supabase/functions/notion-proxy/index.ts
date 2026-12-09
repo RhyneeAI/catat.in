@@ -8,8 +8,10 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers':
     'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
 };
+
+const ALLOWED_METHODS = new Set(['GET', 'POST', 'PATCH', 'DELETE']);
 
 const denoRuntime = (
   globalThis as unknown as {
@@ -34,14 +36,22 @@ denoRuntime?.serve(async (req: Request) => {
       );
     }
 
+    const safeMethod =
+      typeof method === 'string' && ALLOWED_METHODS.has(method.toUpperCase())
+        ? method.toUpperCase()
+        : 'GET';
+
     const upstream = await fetch(`${NOTION_API_BASE}${endpoint}`, {
-      method: method === 'POST' ? 'POST' : 'GET',
+      method: safeMethod,
       headers: {
         Authorization: `Bearer ${token}`,
         'Notion-Version': NOTION_API_VERSION,
         'Content-Type': 'application/json',
       },
-      body: body && method === 'POST' ? JSON.stringify(body) : undefined,
+      body:
+        body && (safeMethod === 'POST' || safeMethod === 'PATCH')
+          ? JSON.stringify(body)
+          : undefined,
     });
 
     const text = await upstream.text();

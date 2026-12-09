@@ -70,6 +70,7 @@ export interface Translations {
     tapToWrite: string;
     navNotes: string;
     navCompose: string;
+    navNotion: string;
     navTrash: string;
     newCategoryTitle: string;
     newCategoryPlaceholder: string;
@@ -80,11 +81,42 @@ export interface Translations {
     statusOffline: string;
     statusChecking: string;
     statusSyncing: string;
+    notionSectionTitle: string;
+    notionHubTitle: string;
+    notionSearchPlaceholder: string;
+    notionRefreshBtn: string;
+    notionConnectHintTitle: string;
+    notionConnectHintDesc: string;
+    notionOpenProfileBtn: string;
+    notionEmptyPages: string;
+    notionReadOnlyBadge: string;
+    notionLiveSyncBadge: string;
+    notionPageTitle: string;
+    notionOpenExternalBtn: string;
+    notionImportToNoteBtn: string;
+    notionImportingBtn: string;
+    notionEmptyBlocks: string;
+    notionOfflineNoCache: string;
+    notionOfflineEditNotice: string;
+    notionCachedLabel: string;
+    notionEditTitleBtn: string;
+    notionEditBlockTitle: string;
+    notionEditBlockPlaceholder: string;
+    notionAddBlockLabel: string;
+    notionAddBlockPlaceholder: string;
+    notionBlockSaved: string;
+    notionBlockDeleted: string;
+    notionTitleSaved: string;
+    notionDeleteBlockBtn: string;
   };
   editor: {
     title: string;
     saving: string;
     saved: string;
+    uploadNotionBtn: string;
+    uploadingNotionBtn: string;
+    uploadNotionSuccess: string;
+    uploadNotionOffline: string;
     reorder: string;
     done: string;
     labelBtn: string;
@@ -104,6 +136,7 @@ export interface Translations {
     imageFailed: string;
     tintModalTitle: string;
     labelModalTitle: string;
+    labelLimitHint: string;
     pickBadgeColor: string;
     pickQuickCategory: string;
     newLabelPlaceholder: string;
@@ -138,6 +171,7 @@ export interface Translations {
   profile: {
     title: string;
     cloudActive: string;
+    greetingMessages: string[];
     activeNotes: string;
     pinnedNotes: string;
     categories: string;
@@ -268,12 +302,13 @@ export const translations: Record<AppLanguage, Translations> = {
       addCategory: 'Kategori',
       synced: 'Tersinkron',
       pinned: 'DISEMATKAN',
-      others: 'LAINNYA',
+      others: 'CATATAN SAYA',
       emptyTitle: 'Belum ada catatan',
       emptyDesc: 'Ketuk tombol + di kanan bawah untuk membuat catatan baru.',
       tapToWrite: 'Ketuk untuk mulai menulis...',
       navNotes: 'Catatan',
       navCompose: 'Tulis',
+      navNotion: 'Notion',
       navTrash: 'Sampah',
       newCategoryTitle: 'Tambah Kategori Baru',
       newCategoryPlaceholder: 'Mis. Skripsi, Desain, Keuangan...',
@@ -284,11 +319,46 @@ export const translations: Record<AppLanguage, Translations> = {
       statusOffline: 'Offline',
       statusChecking: 'Cek...',
       statusSyncing: 'Sinkron...',
+      notionSectionTitle: 'LAINNYA',
+      notionHubTitle: 'Workspace Notion',
+      notionSearchPlaceholder: 'Cari halaman Notion...',
+      notionRefreshBtn: 'Muat Ulang',
+      notionConnectHintTitle: 'Hubungkan Workspace Notion',
+      notionConnectHintDesc:
+        'Tampilkan, baca, dan edit halaman Notion langsung di Catat.in.',
+      notionOpenProfileBtn: 'Atur di Profil',
+      notionEmptyPages:
+        'Belum ada halaman Notion yang dibagikan ke integrasi. Buka Notion → ··· → Connect to integrasi.',
+      notionReadOnlyBadge: 'Notion',
+      notionLiveSyncBadge: 'Edit Langsung Notion',
+      notionPageTitle: 'Halaman Notion',
+      notionOpenExternalBtn: 'Buka di Notion',
+      notionImportToNoteBtn: 'Salin ke Catatan',
+      notionImportingBtn: 'Menyalin...',
+      notionEmptyBlocks: 'Halaman Notion ini masih kosong.',
+      notionOfflineNoCache:
+        'Offline & halaman Notion ini belum pernah dibuka sebelumnya.',
+      notionOfflineEditNotice:
+        'Mode offline aktif — hubungkan internet untuk mengedit ke Notion.',
+      notionCachedLabel: 'Tersimpan offline',
+      notionEditTitleBtn: 'Edit Judul',
+      notionEditBlockTitle: 'Edit Block Notion',
+      notionEditBlockPlaceholder: 'Tulis isi block...',
+      notionAddBlockLabel: 'Tambah ke Halaman Notion',
+      notionAddBlockPlaceholder: 'Tulis paragraf, tugas, atau poin baru...',
+      notionBlockSaved: 'Perubahan tersimpan ke Notion!',
+      notionBlockDeleted: 'Block dihapus dari Notion.',
+      notionTitleSaved: 'Judul halaman Notion diperbarui!',
+      notionDeleteBlockBtn: 'Hapus Block',
     },
     editor: {
       title: 'Editor Catatan',
       saving: 'Menyimpan...',
       saved: 'Tersimpan otomatis',
+      uploadNotionBtn: 'Upload ke Notion',
+      uploadingNotionBtn: 'Mengunggah...',
+      uploadNotionSuccess: 'Berhasil diunggah ke Notion:',
+      uploadNotionOffline: 'Sedang offline. Hubungkan internet untuk unggah ke Notion.',
       reorder: 'Atur',
       done: 'Selesai',
       labelBtn: 'Label',
@@ -308,6 +378,7 @@ export const translations: Record<AppLanguage, Translations> = {
       imageFailed: 'Gambar gagal dimuat',
       tintModalTitle: 'Warna Latar Catatan',
       labelModalTitle: 'Label & Warna Badge',
+      labelLimitHint: 'Maks. 3 label per catatan',
       pickBadgeColor: 'Pilih Warna Badge (Bootstrap)',
       pickQuickCategory: 'Pilih Kategori Cepat',
       newLabelPlaceholder: 'Atau ketik label baru...',
@@ -345,6 +416,13 @@ export const translations: Record<AppLanguage, Translations> = {
     profile: {
       title: 'Profil & Pengaturan',
       cloudActive: 'Sinkronisasi Cloud Real-time Aktif',
+      greetingMessages: [
+        'Siap mencatat ide terbaik hari ini ✨',
+        'Halo! Ada catatan baru apa hari ini?',
+        'Tetap fokus & rapi bersama CATAT.IN',
+        'Satu catatan kecil bisa jadi ide besar',
+        'Semangat berkarya dan terus mencatat!',
+      ],
       activeNotes: 'Catatan Aktif',
       pinnedNotes: 'Disematkan',
       categories: 'Kategori',
@@ -384,18 +462,19 @@ export const translations: Record<AppLanguage, Translations> = {
       emailVerifiedSuccess: 'Email baru berhasil diverifikasi dan aktif!',
       sameEmailError: 'Email baru harus berbeda dari email saat ini.',
       invalidEmailError: 'Format alamat email tidak valid.',
-      googleSectionTitle: 'Akun Google',
-      googleSectionDesc: 'Status koneksi login Google ke akun CATAT.IN',
+      googleSectionTitle: 'Google',
+      googleSectionDesc: 'Tautkan akun Google untuk masuk cepat',
       googleConnected: 'Terhubung',
       googleNotConnected: 'Belum Terhubung',
       googleConnectBtn: 'Hubungkan Google',
-      notionSectionTitle: 'Koneksi Notion',
-      notionSectionDesc: 'Hubungkan workspace Notion untuk sinkronisasi awal',
-      notionSetupGuideTitle: 'Cara Setup Token Notion:',
-      notionSetupStep1: '1. Buka notion.so/my-integrations → buat Internal Integration',
-      notionSetupStep2: '2. Salin Internal Integration Secret (ntn_... / secret_...)',
-      notionSetupStep3: '3. Di halaman/database Notion, klik ··· → Connect to integrasi',
-      notionTokenPlaceholder: 'Tempel token Notion (ntn_... / secret_...)',
+      notionSectionTitle: 'Notion',
+      notionSectionDesc: 'Hubungkan workspace Notion Anda',
+      notionSetupGuideTitle: 'Panduan Koneksi Notion:',
+      notionSetupStep1: '1. Masuk ke akun Notion Anda',
+      notionSetupStep2:
+        '2. Buka menu Profile → Developer → buat Personal Access Token (PAT)',
+      notionSetupStep3: '3. Salin token lalu tempel pada kolom di bawah ini',
+      notionTokenPlaceholder: 'Tempel Personal Access Token (ntn_...)',
       notionConnectBtn: 'Hubungkan Notion',
       notionDisconnectBtn: 'Putuskan',
       notionRefreshBtn: 'Muat Ulang',
@@ -478,12 +557,13 @@ export const translations: Record<AppLanguage, Translations> = {
       addCategory: 'Category',
       synced: 'Synced',
       pinned: 'PINNED',
-      others: 'OTHERS',
+      others: 'MY NOTES',
       emptyTitle: 'No notes yet',
       emptyDesc: 'Tap the + button at the bottom right to create a new note.',
       tapToWrite: 'Tap to start writing...',
       navNotes: 'Notes',
       navCompose: 'Compose',
+      navNotion: 'Notion',
       navTrash: 'Trash',
       newCategoryTitle: 'Add New Category',
       newCategoryPlaceholder: 'e.g. Study, Design, Finance...',
@@ -494,11 +574,46 @@ export const translations: Record<AppLanguage, Translations> = {
       statusOffline: 'Offline',
       statusChecking: 'Checking...',
       statusSyncing: 'Syncing...',
+      notionSectionTitle: 'OTHERS',
+      notionHubTitle: 'Notion Workspace',
+      notionSearchPlaceholder: 'Search Notion pages...',
+      notionRefreshBtn: 'Refresh',
+      notionConnectHintTitle: 'Connect Notion Workspace',
+      notionConnectHintDesc:
+        'View, read, and edit your Notion pages directly inside Catat.in.',
+      notionOpenProfileBtn: 'Setup in Profile',
+      notionEmptyPages:
+        'No Notion pages shared with your integration yet. In Notion, click ··· → Connect to integration.',
+      notionReadOnlyBadge: 'Notion',
+      notionLiveSyncBadge: 'Live Notion Sync',
+      notionPageTitle: 'Notion Page',
+      notionOpenExternalBtn: 'Open in Notion',
+      notionImportToNoteBtn: 'Copy to Notes',
+      notionImportingBtn: 'Copying...',
+      notionEmptyBlocks: 'This Notion page has no content blocks yet.',
+      notionOfflineNoCache:
+        'Offline and this Notion page has not been cached yet.',
+      notionOfflineEditNotice:
+        'Offline mode active — reconnect to save edits to Notion.',
+      notionCachedLabel: 'Cached offline',
+      notionEditTitleBtn: 'Edit Title',
+      notionEditBlockTitle: 'Edit Notion Block',
+      notionEditBlockPlaceholder: 'Write block text...',
+      notionAddBlockLabel: 'Add to Notion Page',
+      notionAddBlockPlaceholder: 'Write a new paragraph, task, or bullet...',
+      notionBlockSaved: 'Changes saved to Notion!',
+      notionBlockDeleted: 'Block deleted from Notion.',
+      notionTitleSaved: 'Notion page title updated!',
+      notionDeleteBlockBtn: 'Delete Block',
     },
     editor: {
       title: 'Note Editor',
       saving: 'Saving...',
       saved: 'Auto-saved',
+      uploadNotionBtn: 'Upload to Notion',
+      uploadingNotionBtn: 'Uploading...',
+      uploadNotionSuccess: 'Uploaded to Notion:',
+      uploadNotionOffline: 'Offline right now. Reconnect to upload to Notion.',
       reorder: 'Reorder',
       done: 'Done',
       labelBtn: 'Label',
@@ -518,6 +633,7 @@ export const translations: Record<AppLanguage, Translations> = {
       imageFailed: 'Failed to load image',
       tintModalTitle: 'Note Background Tint',
       labelModalTitle: 'Label & Badge Color',
+      labelLimitHint: 'Max 3 labels per note',
       pickBadgeColor: 'Pick Badge Color (Bootstrap)',
       pickQuickCategory: 'Quick Category',
       newLabelPlaceholder: 'Or type a new label...',
@@ -555,6 +671,13 @@ export const translations: Record<AppLanguage, Translations> = {
     profile: {
       title: 'Profile & Settings',
       cloudActive: 'Real-time Cloud Sync Active',
+      greetingMessages: [
+        'Ready to capture great ideas today ✨',
+        'Hey there! What are you noting down today?',
+        'Stay focused & organized with CATAT.IN',
+        'Small notes often spark big ideas',
+        'Keep creating and writing!',
+      ],
       activeNotes: 'Active Notes',
       pinnedNotes: 'Pinned',
       categories: 'Categories',
@@ -594,18 +717,19 @@ export const translations: Record<AppLanguage, Translations> = {
       emailVerifiedSuccess: 'New email verified and updated successfully!',
       sameEmailError: 'New email must be different from your current email.',
       invalidEmailError: 'Invalid email address format.',
-      googleSectionTitle: 'Google Account',
-      googleSectionDesc: 'Google sign-in connection status for your account',
+      googleSectionTitle: 'Google',
+      googleSectionDesc: 'Link Google for quick sign-in',
       googleConnected: 'Connected',
       googleNotConnected: 'Not Connected',
       googleConnectBtn: 'Connect Google',
-      notionSectionTitle: 'Notion Connection',
-      notionSectionDesc: 'Connect a Notion workspace to prepare note syncing',
-      notionSetupGuideTitle: 'How to Setup Notion Token:',
-      notionSetupStep1: '1. Visit notion.so/my-integrations → create Internal Integration',
-      notionSetupStep2: '2. Copy the Internal Integration Secret (ntn_... / secret_...)',
-      notionSetupStep3: '3. On a Notion page/database, click ··· → Connect to integration',
-      notionTokenPlaceholder: 'Paste Notion token (ntn_... / secret_...)',
+      notionSectionTitle: 'Notion',
+      notionSectionDesc: 'Connect your Notion workspace',
+      notionSetupGuideTitle: 'Quick Setup Guide:',
+      notionSetupStep1: '1. Sign in to your Notion account',
+      notionSetupStep2:
+        '2. Go to Profile → Developer → create a Personal Access Token (PAT)',
+      notionSetupStep3: '3. Copy the token and paste it into the field below',
+      notionTokenPlaceholder: 'Paste Personal Access Token (ntn_...)',
       notionConnectBtn: 'Connect Notion',
       notionDisconnectBtn: 'Disconnect',
       notionRefreshBtn: 'Refresh',

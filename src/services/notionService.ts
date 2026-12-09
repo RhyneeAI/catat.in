@@ -1,10 +1,13 @@
 import { StorageAdapter, createAdaptiveStorage, resolveSupabaseEnv } from './supabaseClient';
+import { Note, NoteBlock } from '../types/models';
 
 export const NOTION_API_BASE = 'https://api.notion.com/v1';
 export const NOTION_API_VERSION = '2022-06-28';
 
 const NOTION_TOKEN_PREFIX = 'catatin_notion_token_';
 const NOTION_META_PREFIX = 'catatin_notion_meta_';
+const NOTION_PAGES_PREFIX = 'catatin_notion_pages_';
+const NOTION_PAGE_DOC_PREFIX = 'catatin_notion_page_doc_';
 
 export type NotionFetchFn = typeof fetch;
 
@@ -13,6 +16,61 @@ export interface NotionWorkspaceTarget {
   title: string;
   objectType: 'database' | 'page';
   url?: string;
+  lastEditedTime?: string | null;
+  iconEmoji?: string | null;
+}
+
+export interface NotionRichTextSegment {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strikethrough?: boolean;
+  code?: boolean;
+  color?: string;
+  href?: string | null;
+}
+
+export type NotionRenderedBlockType =
+  | 'heading_1'
+  | 'heading_2'
+  | 'heading_3'
+  | 'paragraph'
+  | 'bulleted_list_item'
+  | 'numbered_list_item'
+  | 'to_do'
+  | 'callout'
+  | 'quote'
+  | 'code'
+  | 'image'
+  | 'divider'
+  | 'bookmark'
+  | 'toggle'
+  | 'unsupported';
+
+export interface NotionRenderedBlock {
+  id: string;
+  type: NotionRenderedBlockType;
+  richText: NotionRichTextSegment[];
+  plainText: string;
+  checked?: boolean;
+  iconEmoji?: string | null;
+  language?: string;
+  imageUrl?: string | null;
+  caption?: string;
+  url?: string | null;
+  hasChildren?: boolean;
+  children?: NotionRenderedBlock[];
+}
+
+export interface NotionPageDocument {
+  pageId: string;
+  title: string;
+  iconEmoji: string | null;
+  lastEditedTime: string | null;
+  url: string | null;
+  blocks: NotionRenderedBlock[];
+  fetchedAt: string;
 }
 
 export interface NotionConnectionState {
@@ -93,6 +151,315 @@ export function validateNotionToken(token: string): {
   return { valid: true, trimmed };
 }
 
+export function extractNotionIconEmoji(raw: Record<string, unknown>): string | null {
+  const icon = raw.icon;
+  if (icon && typeof icon === 'object') {
+    const iconObj = icon as Record<string, unknown>;
+    if (iconObj.type === 'emoji' && typeof iconObj.emoji === 'string') {
+      return iconObj.emoji;
+    }
+  }
+  return null;
+}
+
+export function extractRichTextSegments(rawList: unknown): NotionRichTextSegment[] {
+  if (!Array.isArray(rawList)) return [];
+  const segments: NotionRichTextSegment[] = [];
+  for (const item of rawList) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const text = typeof rec.plain_text === 'string' ? rec.plain_text : '';
+    if (!text) continue;
+    const ann =
+      rec.annotations && typeof rec.annotations === 'object'
+        ? (rec.annotations as Record<string, unknown>)
+        : {};
+    const color =
+      typeof ann.color === 'string' && ann.color !== 'default'
+        ? ann.color
+        : undefined;
+    segments.push({
+      text,
+      bold: Boolean(ann.bold),
+      italic: Boolean(ann.italic),
+      underline: Boolean(ann.underline),
+      strikethrough: Boolean(ann.strikethrough),
+      code: Boolean(ann.code),
+      color,
+      href: typeof rec.href === 'string' ? rec.href : null,
+    });
+  }
+  return segments;
+}
+
+function segmentsToPlainText(segments: NotionRichTextSegment[]): string {
+  return segments.map((s) => s.text).join('');
+}
+
+const SUPPORTED_NOTION_BLOCK_TYPES = new Set<NotionRenderedBlockType>([
+  'heading_1',
+  'heading_2',
+  'heading_3',
+  'paragraph',
+  'bulleted_list_item',
+  'numbered_list_item',
+  'to_do',
+  'callout',
+  'quote',
+  'code',
+  'image',
+  'divider',
+  'bookmark',
+  'toggle',
+]);
+
+export function parseNotionBlock(rawBlock: Record<string, unknown>): NotionRenderedBlock {
+  const id = typeof rawBlock.id === 'string' ? rawBlock.id : `blk-${Math.random().toString(36).slice(2, 8)}`;
+  const rawType = typeof rawBlock.type === 'string' ? rawBlock.type : 'unsupported';
+  const type: NotionRenderedBlockType = SUPPORTED_NOTION_BLOCK_TYPES.has(
+    rawType as NotionRenderedBlockType
+  )
+    ? (rawType as NotionRenderedBlockType)
+    : 'unsupported';
+
+  const payload =
+    rawBlock[rawType] && typeof rawBlock[rawType] === 'object'
+      ? (rawBlock[rawType] as Record<string, unknown>)
+      : {};
+
+  const richText = extractRichTextSegments(payload.rich_text);
+  const plainText = segmentsToPlainText(richText);
+  const hasChildren = Boolean(rawBlock.has_children);
+
+  if (type === 'to_do') {
+    return {
+      id,
+      type,
+      richText,
+      plainText,
+      checked: Boolean(payload.checked),
+      hasChildren,
+    };
+  }
+
+  if (type === 'callout') {
+    return {
+      id,
+      type,
+      richText,
+      plainText,
+      iconEmoji: extractNotionIconEmoji(payload),
+      hasChildren,
+    };
+  }
+
+  if (type === 'code') {
+    const captionSegments = extractRichTextSegments(payload.caption);
+    return {
+      id,
+      type,
+      richText,
+      plainText,
+      language: typeof payload.language === 'string' ? payload.language : 'plain text',
+      caption: segmentsToPlainText(captionSegments),
+      hasChildren,
+    };
+  }
+
+  if (type === 'image') {
+    const ext =
+      payload.external && typeof payload.external === 'object'
+        ? (payload.external as Record<string, unknown>)
+        : null;
+    const file =
+      payload.file && typeof payload.file === 'object'
+        ? (payload.file as Record<string, unknown>)
+        : null;
+    const imageUrl =
+      (ext && typeof ext.url === 'string' ? ext.url : null) ??
+      (file && typeof file.url === 'string' ? file.url : null);
+    const captionSegments = extractRichTextSegments(payload.caption);
+    return {
+      id,
+      type,
+      richText: captionSegments,
+      plainText: segmentsToPlainText(captionSegments),
+      imageUrl,
+      caption: segmentsToPlainText(captionSegments),
+      hasChildren,
+    };
+  }
+
+  if (type === 'bookmark') {
+    const url = typeof payload.url === 'string' ? payload.url : null;
+    const captionSegments = extractRichTextSegments(payload.caption);
+    const caption = segmentsToPlainText(captionSegments);
+    return {
+      id,
+      type,
+      richText: captionSegments,
+      plainText: caption || url || '',
+      url,
+      caption,
+      hasChildren,
+    };
+  }
+
+  if (type === 'unsupported') {
+    const label = rawType === 'child_page' && typeof payload.title === 'string'
+      ? payload.title
+      : rawType === 'child_database' && typeof payload.title === 'string'
+      ? payload.title
+      : `[${rawType}]`;
+    return {
+      id,
+      type: 'unsupported',
+      richText: label ? [{ text: label }] : [],
+      plainText: label,
+      hasChildren,
+    };
+  }
+
+  return {
+    id,
+    type,
+    richText,
+    plainText,
+    hasChildren,
+  };
+}
+
+export function convertNotionBlocksToNoteBlocks(
+  blocks: NotionRenderedBlock[]
+): NoteBlock[] {
+  const result: NoteBlock[] = [];
+  let todoBatch: { id: string; text: string; checked: boolean }[] = [];
+  let bulletBatch: string[] = [];
+
+  const flushTodos = () => {
+    if (todoBatch.length === 0) return;
+    result.push({
+      id: `notion-chk-${result.length + 1}`,
+      type: 'checklist',
+      items: todoBatch,
+    });
+    todoBatch = [];
+  };
+
+  const flushBullets = () => {
+    if (bulletBatch.length === 0) return;
+    result.push({
+      id: `notion-bul-${result.length + 1}`,
+      type: 'bullets',
+      items: bulletBatch,
+    });
+    bulletBatch = [];
+  };
+
+  const appendBlock = (blk: NotionRenderedBlock) => {
+    if (blk.type === 'to_do') {
+      flushBullets();
+      todoBatch.push({
+        id: blk.id,
+        text: blk.plainText,
+        checked: Boolean(blk.checked),
+      });
+      return;
+    }
+    flushTodos();
+
+    if (blk.type === 'bulleted_list_item' || blk.type === 'numbered_list_item') {
+      if (blk.plainText.trim()) {
+        bulletBatch.push(blk.plainText);
+      }
+      return;
+    }
+    flushBullets();
+
+    if (
+      blk.type === 'heading_1' ||
+      blk.type === 'heading_2' ||
+      blk.type === 'heading_3'
+    ) {
+      result.push({
+        id: blk.id,
+        type: 'heading',
+        level: blk.type === 'heading_3' ? 3 : 2,
+        content: blk.plainText,
+      });
+    } else if (blk.type === 'callout') {
+      result.push({
+        id: blk.id,
+        type: 'callout',
+        title: blk.iconEmoji ? `${blk.iconEmoji} Notion Callout` : 'Notion Callout',
+        content: blk.plainText,
+      });
+    } else if (blk.type === 'quote') {
+      result.push({
+        id: blk.id,
+        type: 'lead',
+        title: 'Quote',
+        content: blk.plainText,
+      });
+    } else if (blk.type === 'image' && blk.imageUrl) {
+      result.push({
+        id: blk.id,
+        type: 'image',
+        url: blk.imageUrl,
+        label: blk.caption || undefined,
+        filename: 'notion-image.jpg',
+      });
+    } else if (blk.type === 'code') {
+      result.push({
+        id: blk.id,
+        type: 'paragraph',
+        content: blk.language ? `[${blk.language}]\n${blk.plainText}` : blk.plainText,
+      });
+    } else if (blk.type === 'divider') {
+      result.push({
+        id: blk.id,
+        type: 'paragraph',
+        content: '---',
+      });
+    } else if (blk.plainText.trim() || blk.url) {
+      const firstSeg = blk.richText[0];
+      result.push({
+        id: blk.id,
+        type: 'paragraph',
+        content: blk.plainText || blk.url || '',
+        format: firstSeg
+          ? {
+              bold: firstSeg.bold,
+              italic: firstSeg.italic,
+              underline: firstSeg.underline,
+            }
+          : undefined,
+      });
+    }
+
+    if (Array.isArray(blk.children) && blk.children.length > 0) {
+      for (const child of blk.children) {
+        appendBlock(child);
+      }
+    }
+  };
+
+  for (const blk of blocks) {
+    appendBlock(blk);
+  }
+  flushTodos();
+  flushBullets();
+
+  if (result.length === 0) {
+    result.push({
+      id: 'notion-empty-1',
+      type: 'paragraph',
+      content: '',
+    });
+  }
+  return result;
+}
+
 export function extractNotionTargetTitle(raw: Record<string, unknown>): string {
   if (raw.object === 'database' && Array.isArray(raw.title)) {
     const dbTitle = raw.title
@@ -151,7 +518,7 @@ export function resolveDefaultNotionProxyUrl(): string | null {
 
 async function notionApiRequest<T>(
   endpoint: string,
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   token: string,
   body?: Record<string, unknown>,
   options: NotionRequestOptions = {}
@@ -241,6 +608,11 @@ function parseTargetsFromSearch(
       title: extractNotionTargetTitle(record),
       objectType,
       url: typeof record.url === 'string' ? record.url : undefined,
+      lastEditedTime:
+        typeof record.last_edited_time === 'string'
+          ? record.last_edited_time
+          : null,
+      iconEmoji: extractNotionIconEmoji(record),
     });
   }
 
@@ -407,6 +779,741 @@ export async function selectNotionTarget(
   return nextState;
 }
 
+export async function loadCachedNotionPages(
+  userId: string,
+  metaStorage: StorageAdapter = createAdaptiveStorage()
+): Promise<NotionWorkspaceTarget[]> {
+  if (!userId) return [];
+  const raw = await metaStorage.getItem(`${NOTION_PAGES_PREFIX}${userId}`);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed as NotionWorkspaceTarget[];
+      }
+    } catch {
+      // Fallback to connection targets
+    }
+  }
+  const connection = await loadNotionConnection(userId, metaStorage);
+  return connection.targets.filter((t) => t.objectType === 'page');
+}
+
+export async function fetchNotionPages(
+  userId: string,
+  options: NotionRequestOptions & {
+    secretStorage?: StorageAdapter;
+    metaStorage?: StorageAdapter;
+  } = {}
+): Promise<NotionWorkspaceTarget[]> {
+  const secretStorage = options.secretStorage ?? createNotionSecretStorage();
+  const metaStorage = options.metaStorage ?? createAdaptiveStorage();
+
+  const token = await secretStorage.getItem(`${NOTION_TOKEN_PREFIX}${userId}`);
+  if (!token) {
+    return [];
+  }
+
+  const searchRes = await notionApiRequest<Record<string, unknown>>(
+    '/search',
+    'POST',
+    token,
+    {
+      filter: {
+        property: 'object',
+        value: 'page',
+      },
+      page_size: 30,
+      sort: {
+        direction: 'descending',
+        timestamp: 'last_edited_time',
+      },
+    },
+    options
+  );
+
+  const pages = parseTargetsFromSearch(searchRes).filter(
+    (item) => item.objectType === 'page'
+  );
+  await metaStorage.setItem(
+    `${NOTION_PAGES_PREFIX}${userId}`,
+    JSON.stringify(pages)
+  );
+  return pages;
+}
+
+export async function loadCachedNotionPageDocument(
+  userId: string,
+  pageId: string,
+  metaStorage: StorageAdapter = createAdaptiveStorage()
+): Promise<NotionPageDocument | null> {
+  if (!userId || !pageId) return null;
+  const raw = await metaStorage.getItem(
+    `${NOTION_PAGE_DOC_PREFIX}${userId}_${pageId}`
+  );
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as NotionPageDocument;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchNotionPageDocument(
+  userId: string,
+  pageId: string,
+  fallbackMeta?: Partial<NotionWorkspaceTarget>,
+  options: NotionRequestOptions & {
+    secretStorage?: StorageAdapter;
+    metaStorage?: StorageAdapter;
+  } = {}
+): Promise<NotionPageDocument> {
+  const secretStorage = options.secretStorage ?? createNotionSecretStorage();
+  const metaStorage = options.metaStorage ?? createAdaptiveStorage();
+
+  const token = await secretStorage.getItem(`${NOTION_TOKEN_PREFIX}${userId}`);
+  if (!token) {
+    throw new Error('Notion integration is not connected yet.');
+  }
+
+  let pageTitle = fallbackMeta?.title ?? 'Untitled Page';
+  let iconEmoji = fallbackMeta?.iconEmoji ?? null;
+  let lastEditedTime = fallbackMeta?.lastEditedTime ?? null;
+  let pageUrl = fallbackMeta?.url ?? null;
+
+  try {
+    const pageMeta = await notionApiRequest<Record<string, unknown>>(
+      `/pages/${pageId}`,
+      'GET',
+      token,
+      undefined,
+      options
+    );
+    pageTitle = extractNotionTargetTitle(pageMeta) || pageTitle;
+    iconEmoji = extractNotionIconEmoji(pageMeta) ?? iconEmoji;
+    if (typeof pageMeta.last_edited_time === 'string') {
+      lastEditedTime = pageMeta.last_edited_time;
+    }
+    if (typeof pageMeta.url === 'string') {
+      pageUrl = pageMeta.url;
+    }
+  } catch {
+    // Keep fallback metadata if page metadata call fails
+  }
+
+  const allRawBlocks: Record<string, unknown>[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < 3; page += 1) {
+    const query: string = cursor
+      ? `/blocks/${pageId}/children?page_size=100&start_cursor=${encodeURIComponent(cursor)}`
+      : `/blocks/${pageId}/children?page_size=100`;
+    const res: Record<string, unknown> = await notionApiRequest<
+      Record<string, unknown>
+    >(query, 'GET', token, undefined, options);
+    if (Array.isArray(res.results)) {
+      for (const item of res.results) {
+        if (item && typeof item === 'object') {
+          allRawBlocks.push(item as Record<string, unknown>);
+        }
+      }
+    }
+    if (res.has_more && typeof res.next_cursor === 'string') {
+      cursor = res.next_cursor;
+    } else {
+      break;
+    }
+  }
+
+  const blocks = allRawBlocks.map(parseNotionBlock);
+
+  // Fetch shallow nested children for toggle / column containers (capped for speed)
+  let nestedFetched = 0;
+  for (const blk of blocks) {
+    if (
+      blk.hasChildren &&
+      (blk.type === 'toggle' || blk.type === 'unsupported') &&
+      nestedFetched < 6
+    ) {
+      nestedFetched += 1;
+      try {
+        const childRes = await notionApiRequest<Record<string, unknown>>(
+          `/blocks/${blk.id}/children?page_size=50`,
+          'GET',
+          token,
+          undefined,
+          options
+        );
+        if (Array.isArray(childRes.results)) {
+          blk.children = childRes.results
+            .filter((item): item is Record<string, unknown> =>
+              Boolean(item && typeof item === 'object')
+            )
+            .map(parseNotionBlock);
+        }
+      } catch {
+        // Ignore nested block failure so primary page content still renders
+      }
+    }
+  }
+
+  const doc: NotionPageDocument = {
+    pageId,
+    title: pageTitle,
+    iconEmoji,
+    lastEditedTime,
+    url: pageUrl,
+    blocks,
+    fetchedAt: new Date().toISOString(),
+  };
+
+  await metaStorage.setItem(
+    `${NOTION_PAGE_DOC_PREFIX}${userId}_${pageId}`,
+    JSON.stringify(doc)
+  );
+  return doc;
+}
+
+export type NotionMethodStorageOptions = NotionRequestOptions & {
+  secretStorage?: StorageAdapter;
+  metaStorage?: StorageAdapter;
+};
+
+export interface UploadNoteToNotionResult {
+  pageId: string;
+  url: string | null;
+  title: string;
+  targetTitle: string;
+}
+
+export type NotionAppendBlockType =
+  | 'paragraph'
+  | 'heading_2'
+  | 'to_do'
+  | 'bulleted_list_item'
+  | 'callout'
+  | 'quote';
+
+export function toNotionRichText(
+  text: string,
+  format?: { bold?: boolean; italic?: boolean; underline?: boolean }
+): Record<string, unknown>[] {
+  const safeText = text ?? '';
+  if (!safeText) {
+    return [];
+  }
+  const annotations =
+    format && (format.bold || format.italic || format.underline)
+      ? {
+          bold: Boolean(format.bold),
+          italic: Boolean(format.italic),
+          underline: Boolean(format.underline),
+        }
+      : undefined;
+
+  const chunks: Record<string, unknown>[] = [];
+  for (let i = 0; i < safeText.length; i += 1900) {
+    const piece = safeText.slice(i, i + 1900);
+    chunks.push({
+      type: 'text',
+      text: { content: piece },
+      ...(annotations ? { annotations } : {}),
+    });
+  }
+  return chunks;
+}
+
+export function convertNoteBlocksToNotionBlocks(
+  blocks: NoteBlock[]
+): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+
+  for (const blk of blocks) {
+    if (blk.type === 'heading') {
+      const key = blk.level === 3 ? 'heading_3' : 'heading_2';
+      out.push({
+        object: 'block',
+        type: key,
+        [key]: { rich_text: toNotionRichText(blk.content) },
+      });
+    } else if (blk.type === 'paragraph') {
+      out.push({
+        object: 'block',
+        type: 'paragraph',
+        paragraph: { rich_text: toNotionRichText(blk.content, blk.format) },
+      });
+    } else if (blk.type === 'checklist') {
+      for (const item of blk.items) {
+        out.push({
+          object: 'block',
+          type: 'to_do',
+          to_do: {
+            rich_text: toNotionRichText(item.text),
+            checked: Boolean(item.checked),
+          },
+        });
+      }
+    } else if (blk.type === 'bullets') {
+      for (const line of blk.items) {
+        if (!line.trim()) continue;
+        out.push({
+          object: 'block',
+          type: 'bulleted_list_item',
+          bulleted_list_item: { rich_text: toNotionRichText(line) },
+        });
+      }
+    } else if (blk.type === 'callout') {
+      const combined = [blk.title, blk.content].filter(Boolean).join('\n');
+      out.push({
+        object: 'block',
+        type: 'callout',
+        callout: {
+          icon: { type: 'emoji', emoji: '💡' },
+          rich_text: toNotionRichText(combined),
+        },
+      });
+    } else if (blk.type === 'lead') {
+      const combined = [blk.title, blk.content].filter(Boolean).join(' — ');
+      out.push({
+        object: 'block',
+        type: 'quote',
+        quote: { rich_text: toNotionRichText(combined) },
+      });
+    } else if (blk.type === 'image') {
+      if (
+        blk.url &&
+        (blk.url.startsWith('https://') || blk.url.startsWith('http://'))
+      ) {
+        out.push({
+          object: 'block',
+          type: 'image',
+          image: {
+            type: 'external',
+            external: { url: blk.url },
+            ...(blk.label ? { caption: toNotionRichText(blk.label) } : {}),
+          },
+        });
+      } else {
+        out.push({
+          object: 'block',
+          type: 'paragraph',
+          paragraph: {
+            rich_text: toNotionRichText(`[Image: ${blk.label || blk.filename}]`),
+          },
+        });
+      }
+    }
+  }
+
+  return out;
+}
+
+async function resolveNotionTokenOrThrow(
+  userId: string,
+  secretStorage: StorageAdapter
+): Promise<string> {
+  const token = await secretStorage.getItem(`${NOTION_TOKEN_PREFIX}${userId}`);
+  if (!token) {
+    throw new Error('Notion integration is not connected yet.');
+  }
+  return token;
+}
+
+async function updateCachedDocState(
+  userId: string,
+  pageId: string,
+  metaStorage: StorageAdapter,
+  updater: (doc: NotionPageDocument) => NotionPageDocument
+): Promise<NotionPageDocument | null> {
+  const existing = await loadCachedNotionPageDocument(userId, pageId, metaStorage);
+  if (!existing) return null;
+  const next = updater(existing);
+  await metaStorage.setItem(
+    `${NOTION_PAGE_DOC_PREFIX}${userId}_${pageId}`,
+    JSON.stringify(next)
+  );
+  return next;
+}
+
+export async function uploadNoteToNotion(
+  userId: string,
+  note: Note,
+  options: NotionMethodStorageOptions & { targetId?: string } = {}
+): Promise<UploadNoteToNotionResult> {
+  const secretStorage = options.secretStorage ?? createNotionSecretStorage();
+  const metaStorage = options.metaStorage ?? createAdaptiveStorage();
+  const token = await resolveNotionTokenOrThrow(userId, secretStorage);
+
+  const connection = await loadNotionConnection(userId, metaStorage);
+  if (!connection.connected) {
+    throw new Error('Notion integration is not connected yet.');
+  }
+
+  const chosenId = options.targetId ?? connection.selectedTargetId;
+  const target =
+    connection.targets.find((t) => t.id === chosenId) ??
+    connection.targets[0] ??
+    null;
+
+  if (!target) {
+    throw new Error(
+      'No shared Notion page or database selected. Share a target in Notion first.'
+    );
+  }
+
+  const safeTitle = (note.title || 'Untitled Note').trim().slice(0, 200);
+  const allBlocks = convertNoteBlocksToNotionBlocks(note.content);
+  const initialChildren = allBlocks.slice(0, 100);
+
+  let parentPayload: Record<string, unknown>;
+  let propertiesPayload: Record<string, unknown>;
+
+  if (target.objectType === 'database') {
+    let titlePropKey = 'Name';
+    try {
+      const dbMeta = await notionApiRequest<Record<string, unknown>>(
+        `/databases/${target.id}`,
+        'GET',
+        token,
+        undefined,
+        options
+      );
+      if (dbMeta.properties && typeof dbMeta.properties === 'object') {
+        for (const [propKey, propVal] of Object.entries(
+          dbMeta.properties as Record<string, unknown>
+        )) {
+          if (
+            propVal &&
+            typeof propVal === 'object' &&
+            (propVal as { type?: unknown }).type === 'title'
+          ) {
+            titlePropKey = propKey;
+            break;
+          }
+        }
+      }
+    } catch {
+      // Fallback to 'Name' if schema fetch fails
+    }
+
+    parentPayload = { database_id: target.id };
+    propertiesPayload = {
+      [titlePropKey]: {
+        title: toNotionRichText(safeTitle),
+      },
+    };
+  } else {
+    parentPayload = { page_id: target.id };
+    propertiesPayload = {
+      title: toNotionRichText(safeTitle),
+    };
+  }
+
+  const created = await notionApiRequest<Record<string, unknown>>(
+    '/pages',
+    'POST',
+    token,
+    {
+      parent: parentPayload,
+      properties: propertiesPayload,
+      ...(initialChildren.length > 0 ? { children: initialChildren } : {}),
+    },
+    options
+  );
+
+  const createdPageId = typeof created.id === 'string' ? created.id : '';
+  const createdUrl = typeof created.url === 'string' ? created.url : null;
+
+  for (let offset = 100; offset < allBlocks.length && createdPageId; offset += 100) {
+    const chunk = allBlocks.slice(offset, offset + 100);
+    await notionApiRequest<Record<string, unknown>>(
+      `/blocks/${createdPageId}/children`,
+      'PATCH',
+      token,
+      { children: chunk },
+      options
+    );
+  }
+
+  // Refresh cached page list silently if possible
+  await fetchNotionPages(userId, options).catch(() => undefined);
+
+  return {
+    pageId: createdPageId,
+    url: createdUrl,
+    title: safeTitle,
+    targetTitle: target.title,
+  };
+}
+
+export async function updateNotionPageTitle(
+  userId: string,
+  pageId: string,
+  newTitle: string,
+  options: NotionMethodStorageOptions = {}
+): Promise<string> {
+  const secretStorage = options.secretStorage ?? createNotionSecretStorage();
+  const metaStorage = options.metaStorage ?? createAdaptiveStorage();
+  const token = await resolveNotionTokenOrThrow(userId, secretStorage);
+  const trimmed = newTitle.trim() || 'Untitled Page';
+
+  let titlePropKey = 'title';
+  try {
+    const pageMeta = await notionApiRequest<Record<string, unknown>>(
+      `/pages/${pageId}`,
+      'GET',
+      token,
+      undefined,
+      options
+    );
+    if (pageMeta.properties && typeof pageMeta.properties === 'object') {
+      for (const [k, v] of Object.entries(
+        pageMeta.properties as Record<string, unknown>
+      )) {
+        if (
+          v &&
+          typeof v === 'object' &&
+          (v as { type?: unknown }).type === 'title'
+        ) {
+          titlePropKey = k;
+          break;
+        }
+      }
+    }
+  } catch {
+    // Keep default 'title' property key
+  }
+
+  await notionApiRequest<Record<string, unknown>>(
+    `/pages/${pageId}`,
+    'PATCH',
+    token,
+    {
+      properties: {
+        [titlePropKey]: {
+          title: toNotionRichText(trimmed),
+        },
+      },
+    },
+    options
+  );
+
+  await updateCachedDocState(userId, pageId, metaStorage, (doc) => ({
+    ...doc,
+    title: trimmed,
+    lastEditedTime: new Date().toISOString(),
+  }));
+
+  const cachedPages = await loadCachedNotionPages(userId, metaStorage);
+  if (cachedPages.some((p) => p.id === pageId)) {
+    const updatedPages = cachedPages.map((p) =>
+      p.id === pageId
+        ? { ...p, title: trimmed, lastEditedTime: new Date().toISOString() }
+        : p
+    );
+    await metaStorage.setItem(
+      `${NOTION_PAGES_PREFIX}${userId}`,
+      JSON.stringify(updatedPages)
+    );
+  }
+
+  return trimmed;
+}
+
+export async function toggleNotionTodoBlock(
+  userId: string,
+  pageId: string,
+  block: NotionRenderedBlock,
+  nextChecked: boolean,
+  options: NotionMethodStorageOptions = {}
+): Promise<NotionRenderedBlock> {
+  const secretStorage = options.secretStorage ?? createNotionSecretStorage();
+  const metaStorage = options.metaStorage ?? createAdaptiveStorage();
+  const token = await resolveNotionTokenOrThrow(userId, secretStorage);
+
+  const res = await notionApiRequest<Record<string, unknown>>(
+    `/blocks/${block.id}`,
+    'PATCH',
+    token,
+    {
+      to_do: {
+        rich_text: toNotionRichText(block.plainText),
+        checked: nextChecked,
+      },
+    },
+    options
+  );
+
+  const updated =
+    typeof res.type === 'string'
+      ? parseNotionBlock(res)
+      : { ...block, checked: nextChecked };
+
+  await updateCachedDocState(userId, pageId, metaStorage, (doc) => ({
+    ...doc,
+    lastEditedTime: new Date().toISOString(),
+    blocks: doc.blocks.map((b) => (b.id === block.id ? updated : b)),
+  }));
+
+  return updated;
+}
+
+const EDITABLE_TEXT_BLOCK_TYPES = new Set<NotionRenderedBlockType>([
+  'paragraph',
+  'heading_1',
+  'heading_2',
+  'heading_3',
+  'bulleted_list_item',
+  'numbered_list_item',
+  'to_do',
+  'callout',
+  'quote',
+  'code',
+  'toggle',
+]);
+
+export function isNotionBlockEditable(type: NotionRenderedBlockType): boolean {
+  return EDITABLE_TEXT_BLOCK_TYPES.has(type);
+}
+
+export async function updateNotionBlockText(
+  userId: string,
+  pageId: string,
+  block: NotionRenderedBlock,
+  newText: string,
+  options: NotionMethodStorageOptions = {}
+): Promise<NotionRenderedBlock> {
+  if (!isNotionBlockEditable(block.type)) {
+    throw new Error(`Block type "${block.type}" cannot be edited inline.`);
+  }
+  const secretStorage = options.secretStorage ?? createNotionSecretStorage();
+  const metaStorage = options.metaStorage ?? createAdaptiveStorage();
+  const token = await resolveNotionTokenOrThrow(userId, secretStorage);
+
+  const bodyPayload: Record<string, unknown> =
+    block.type === 'to_do'
+      ? {
+          to_do: {
+            rich_text: toNotionRichText(newText),
+            checked: Boolean(block.checked),
+          },
+        }
+      : {
+          [block.type]: {
+            rich_text: toNotionRichText(newText),
+          },
+        };
+
+  const res = await notionApiRequest<Record<string, unknown>>(
+    `/blocks/${block.id}`,
+    'PATCH',
+    token,
+    bodyPayload,
+    options
+  );
+
+  const updated =
+    typeof res.type === 'string'
+      ? parseNotionBlock(res)
+      : {
+          ...block,
+          plainText: newText,
+          richText: newText ? [{ text: newText }] : [],
+        };
+
+  await updateCachedDocState(userId, pageId, metaStorage, (doc) => ({
+    ...doc,
+    lastEditedTime: new Date().toISOString(),
+    blocks: doc.blocks.map((b) => (b.id === block.id ? updated : b)),
+  }));
+
+  return updated;
+}
+
+export async function appendNotionBlock(
+  userId: string,
+  pageId: string,
+  blockType: NotionAppendBlockType,
+  text: string,
+  options: NotionMethodStorageOptions = {}
+): Promise<NotionRenderedBlock[]> {
+  const secretStorage = options.secretStorage ?? createNotionSecretStorage();
+  const metaStorage = options.metaStorage ?? createAdaptiveStorage();
+  const token = await resolveNotionTokenOrThrow(userId, secretStorage);
+
+  const childPayload: Record<string, unknown> =
+    blockType === 'to_do'
+      ? {
+          object: 'block',
+          type: 'to_do',
+          to_do: { rich_text: toNotionRichText(text), checked: false },
+        }
+      : blockType === 'callout'
+      ? {
+          object: 'block',
+          type: 'callout',
+          callout: {
+            icon: { type: 'emoji', emoji: '💡' },
+            rich_text: toNotionRichText(text),
+          },
+        }
+      : {
+          object: 'block',
+          type: blockType,
+          [blockType]: { rich_text: toNotionRichText(text) },
+        };
+
+  const res = await notionApiRequest<Record<string, unknown>>(
+    `/blocks/${pageId}/children`,
+    'PATCH',
+    token,
+    { children: [childPayload] },
+    options
+  );
+
+  const createdBlocks = Array.isArray(res.results)
+    ? res.results
+        .filter((r): r is Record<string, unknown> =>
+          Boolean(r && typeof r === 'object')
+        )
+        .map(parseNotionBlock)
+    : [];
+
+  if (createdBlocks.length > 0) {
+    await updateCachedDocState(userId, pageId, metaStorage, (doc) => ({
+      ...doc,
+      lastEditedTime: new Date().toISOString(),
+      blocks: [...doc.blocks, ...createdBlocks],
+    }));
+  }
+
+  return createdBlocks;
+}
+
+export async function deleteNotionBlock(
+  userId: string,
+  pageId: string,
+  blockId: string,
+  options: NotionMethodStorageOptions = {}
+): Promise<void> {
+  const secretStorage = options.secretStorage ?? createNotionSecretStorage();
+  const metaStorage = options.metaStorage ?? createAdaptiveStorage();
+  const token = await resolveNotionTokenOrThrow(userId, secretStorage);
+
+  await notionApiRequest<Record<string, unknown>>(
+    `/blocks/${blockId}`,
+    'DELETE',
+    token,
+    undefined,
+    options
+  );
+
+  await updateCachedDocState(userId, pageId, metaStorage, (doc) => ({
+    ...doc,
+    lastEditedTime: new Date().toISOString(),
+    blocks: doc.blocks.filter((b) => b.id !== blockId),
+  }));
+}
+
 export async function disconnectNotion(
   userId: string,
   secretStorage: StorageAdapter = createNotionSecretStorage(),
@@ -414,5 +1521,6 @@ export async function disconnectNotion(
 ): Promise<NotionConnectionState> {
   await secretStorage.removeItem(`${NOTION_TOKEN_PREFIX}${userId}`);
   await metaStorage.removeItem(`${NOTION_META_PREFIX}${userId}`);
+  await metaStorage.removeItem(`${NOTION_PAGES_PREFIX}${userId}`);
   return DEFAULT_NOTION_CONNECTION;
 }

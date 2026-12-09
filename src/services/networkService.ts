@@ -6,7 +6,7 @@ import {
 
 export type NetworkStatus = 'online' | 'offline' | 'checking';
 
-export const PROBE_TIMEOUT_MS = 3500;
+export const PROBE_TIMEOUT_MS = 7000;
 export const RECOVERY_SUCCESS_THRESHOLD = 2;
 export const PROBE_FAILURE_THRESHOLD = 2;
 export const BASE_BACKOFF_MS = 5000;
@@ -28,7 +28,6 @@ export interface NetworkStabilityState {
 
 export function isLikelyNetworkError(err: unknown): boolean {
   if (!err) return false;
-  if (err instanceof TypeError) return true;
   const name =
     typeof err === 'object' && 'name' in err
       ? String((err as { name?: unknown }).name ?? '')
@@ -39,6 +38,18 @@ export function isLikelyNetworkError(err: unknown): boolean {
     err instanceof Error
       ? err.message.toLowerCase()
       : String(err).toLowerCase();
+
+  if (err instanceof TypeError) {
+    return (
+      !message ||
+      message.includes('fetch') ||
+      message.includes('network') ||
+      message.includes('load failed') ||
+      message.includes('abort') ||
+      message.includes('internet') ||
+      message.includes('connect')
+    );
+  }
 
   return (
     message.includes('network request failed') ||
@@ -153,7 +164,6 @@ export async function probeBackendReachability(
       method: 'GET',
       headers: {
         apikey,
-        'Cache-Control': 'no-cache, no-store',
       },
       cache: 'no-store',
       redirect: 'manual',

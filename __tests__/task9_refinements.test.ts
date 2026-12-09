@@ -8,7 +8,9 @@ import {
   loadDragToastCount,
   loadNoteHistory,
   MAX_DRAG_TOAST_COUNT,
+  MAX_NOTE_LABELS,
   saveNoteHistory,
+  upsertLimitedLabels,
 } from '../src/services/notesService';
 import { uploadProfileAvatar } from '../src/services/profileService';
 import { inMemoryStorageAdapter } from '../src/services/supabaseClient';
@@ -120,5 +122,28 @@ describe('Task 9: Profile & Note Editor Refinements', () => {
       mockClient
     );
     expect(url).toContain('note-attachments/u1/avatar/');
+  });
+
+  test('enforces maximum 3 labels per note while allowing color updates on existing labels', () => {
+    expect(MAX_NOTE_LABELS).toBe(3);
+
+    let res = upsertLimitedLabels(['Kuliah'], 'Kerja', 'success');
+    expect(res.limitReached).toBe(false);
+    expect(res.labels).toHaveLength(2);
+
+    res = upsertLimitedLabels(res.labels, 'Pribadi', 'warning');
+    expect(res.limitReached).toBe(false);
+    expect(res.labels).toHaveLength(3);
+
+    // 4th new label should be blocked
+    const blocked = upsertLimitedLabels(res.labels, 'Skripsi', 'info');
+    expect(blocked.limitReached).toBe(true);
+    expect(blocked.labels).toHaveLength(3);
+
+    // Updating an existing label variant still succeeds
+    const recolored = upsertLimitedLabels(res.labels, 'kerja', 'danger');
+    expect(recolored.limitReached).toBe(false);
+    expect(recolored.labels).toHaveLength(3);
+    expect(recolored.labels).toContain('Kerja::danger');
   });
 });

@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import Animated, { FadeInDown } from 'react-native-reanimated';
+import { DismissibleModalBackdrop } from '../components/DismissibleModalBackdrop';
 import { ScalePressable } from '../components/ScalePressable';
 import { TrashNotesSkeleton } from '../components/SkeletonLoader';
 import { useLanguage } from '../context/LanguageContext';
@@ -504,7 +505,11 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
           if (!deleting) setPendingDeleteAction(null);
         }}
       >
-        <View style={styles.modalBackdrop}>
+        <DismissibleModalBackdrop
+          disabled={deleting}
+          onDismiss={() => setPendingDeleteAction(null)}
+          style={styles.modalBackdrop}
+        >
           <View
             style={[
               styles.modalCard,
@@ -582,7 +587,7 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
               </ScalePressable>
             </View>
           </View>
-        </View>
+        </DismissibleModalBackdrop>
       </Modal>
     </View>
   );

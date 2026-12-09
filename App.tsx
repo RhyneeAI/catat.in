@@ -30,6 +30,7 @@ import Animated, {
   SlideOutRight,
 } from 'react-native-reanimated';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { DismissibleModalBackdrop } from './src/components/DismissibleModalBackdrop';
 import { LanguageProvider, useLanguage } from './src/context/LanguageContext';
 import { NetworkProvider, useNetwork } from './src/context/NetworkContext';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
@@ -42,6 +43,8 @@ import {
 import { AuthScreen } from './src/screens/AuthScreen';
 import { HomeNotesScreen } from './src/screens/HomeNotesScreen';
 import { NoteEditorScreen } from './src/screens/NoteEditorScreen';
+import { NotionHubScreen } from './src/screens/NotionHubScreen';
+import { NotionPageViewerScreen } from './src/screens/NotionPageViewerScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { TrashScreen } from './src/screens/TrashScreen';
 import {
@@ -79,10 +82,27 @@ import {
   mergeNotesWithPendingQueue,
   saveOfflineSnapshot,
 } from './src/services/offlineSyncService';
+import {
+  DEFAULT_NOTION_CONNECTION,
+  NotionConnectionState,
+  NotionPageDocument,
+  NotionWorkspaceTarget,
+  convertNotionBlocksToNoteBlocks,
+  fetchNotionPages,
+  loadCachedNotionPages,
+  loadNotionConnection,
+  uploadNoteToNotion,
+} from './src/services/notionService';
 import { getInitials } from './src/services/profileService';
 import { supabase } from './src/services/supabaseClient';
 import { FONT_FAMILIES } from './src/theme/theme';
-import { Category, LayoutMode, Note, UserProfile } from './src/types/models';
+import {
+  Category,
+  LayoutMode,
+  Note,
+  NoteBlock,
+  UserProfile,
+} from './src/types/models';
 
 try {
   WebBrowser.maybeCompleteAuthSession();
@@ -110,6 +130,10 @@ const MainShell: React.FC = () => {
   const [categories, setCategories] = useState<Category[]>([]);
   const [layoutMode, setLayoutMode] = useState<LayoutMode>('grid');
   const [isLoadingData, setIsLoadingData] = useState<boolean>(false);
+  const [notionConnection, setNotionConnection] =
+    useState<NotionConnectionState>(DEFAULT_NOTION_CONNECTION);
+  const [notionPages, setNotionPages] = useState<NotionWorkspaceTarget[]>([]);
+  const [notionLoading, setNotionLoading] = useState<boolean>(false);
   const [navStack, setNavStack] = useState<NavRoute[]>([{ name: 'home' }]);
   const [recoveryModalVisible, setRecoveryModalVisible] = useState(false);
   const [recoveryPassword, setRecoveryPassword] = useState('');
@@ -121,6 +145,8 @@ const MainShell: React.FC = () => {
   isOnlineRef.current = isOnline;
   const forcedOfflineRef = useRef(forcedOffline);
   forcedOfflineRef.current = forcedOffline;
+  const syncInFlightRef = useRef(false);
+  const activeAuthUserIdRef = useRef<string | null>(null);
   const profileRef = useRef(profile);
   profileRef.current = profile;
   const activeNotesRef = useRef(activeNotes);
@@ -186,11 +212,44 @@ const MainShell: React.FC = () => {
     [setPendingSyncCount]
   );
 
+  const refreshNotionSection = useCallback(
+    async (uid: string, forceNetwork = false) => {
+      try {
+        const [conn, cachedPages] = await Promise.all([
+          loadNotionConnection(uid),
+          loadCachedNotionPages(uid),
+        ]);
+        setNotionConnection(conn);
+        if (!conn.connected) {
+          setNotionPages([]);
+          return;
+        }
+        if (cachedPages.length > 0) {
+          setNotionPages(cachedPages);
+        }
+        if (!isOnlineRef.current || forcedOfflineRef.current) {
+          return;
+        }
+        if (forceNetwork || cachedPages.length === 0) {
+          setNotionLoading(true);
+        }
+        const livePages = await fetchNotionPages(uid);
+        setNotionPages(livePages);
+      } catch {
+        // Keep cached Notion pages if network refresh fails
+      } finally {
+        setNotionLoading(false);
+      }
+    },
+    []
+  );
+
   const refreshData = useCallback(
     async (uid: string, email?: string, showSkeleton = false) => {
       if (showSkeleton) {
         setIsLoadingData(true);
       }
+      void refreshNotionSection(uid);
       try {
         const [cached, pendingQueue, orderIds] = await Promise.all([
           loadOfflineSnapshot(uid),
@@ -282,12 +341,13 @@ const MainShell: React.FC = () => {
       !isOnline ||
       forcedOffline ||
       pendingSyncCount === 0 ||
-      isSyncing
+      syncInFlightRef.current
     ) {
       return;
     }
     let cancelled = false;
     const syncPending = async () => {
+      syncInFlightRef.current = true;
       setIsSyncing(true);
       try {
         const res = await flushSyncQueue(userId);
@@ -299,9 +359,8 @@ const MainShell: React.FC = () => {
           await refreshData(userId, profileRef.current?.email);
         }
       } finally {
-        if (!cancelled) {
-          setIsSyncing(false);
-        }
+        syncInFlightRef.current = false;
+        setIsSyncing(false);
       }
     };
     void syncPending();
@@ -313,7 +372,6 @@ const MainShell: React.FC = () => {
     isOnline,
     forcedOffline,
     pendingSyncCount,
-    isSyncing,
     refreshData,
     reportNetworkFailure,
     setIsSyncing,
@@ -321,10 +379,18 @@ const MainShell: React.FC = () => {
   ]);
 
   useEffect(() => {
+    const activateSession = (uid: string, email?: string) => {
+      const isInitialForUser = activeAuthUserIdRef.current !== uid;
+      activeAuthUserIdRef.current = uid;
+      setUserId(uid);
+      if (isInitialForUser) {
+        void refreshData(uid, email, true);
+      }
+    };
+
     supabase.auth.getSession().then(({ data }) => {
       if (data.session?.user) {
-        setUserId(data.session.user.id);
-        refreshData(data.session.user.id, data.session.user.email, true);
+        activateSession(data.session.user.id, data.session.user.email);
       }
     });
 
@@ -334,13 +400,15 @@ const MainShell: React.FC = () => {
           setRecoveryModalVisible(true);
         }
         if (session?.user) {
-          setUserId(session.user.id);
-          refreshData(session.user.id, session.user.email, true);
+          activateSession(session.user.id, session.user.email);
         } else {
+          activeAuthUserIdRef.current = null;
           setUserId(null);
           setProfile(null);
           setActiveNotes([]);
           setTrashNotes([]);
+          setNotionConnection(DEFAULT_NOTION_CONNECTION);
+          setNotionPages([]);
           setNavStack([{ name: 'home' }]);
         }
       }
@@ -471,18 +539,39 @@ const MainShell: React.FC = () => {
 
   const initials = getInitials(profile?.full_name || profile?.email);
 
-  const handleCreateNewNote = async () => {
+  const createAndOpenNote = async (options?: {
+    title?: string;
+    content?: NoteBlock[];
+    labels?: string[];
+    replaceTopScreen?: boolean;
+  }) => {
     const nowIso = new Date().toISOString();
+    const contentBlocks = options?.content ?? [];
+    const wordCount = contentBlocks
+      .map((blk) => {
+        if ('content' in blk && typeof blk.content === 'string') return blk.content;
+        if ('items' in blk && Array.isArray(blk.items)) {
+          return blk.items
+            .map((it) => (typeof it === 'string' ? it : it.text))
+            .join(' ');
+        }
+        return '';
+      })
+      .join(' ')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean).length;
+
     const localNote: Note = {
       id: generateOfflineNoteId(),
       user_id: userId,
       category_id: null,
-      title: formatDefaultNoteTitle(new Date(), language),
-      content: [],
-      labels: ['Kuliah'],
+      title: options?.title?.trim() || formatDefaultNoteTitle(new Date(), language),
+      content: contentBlocks,
+      labels: options?.labels ?? ['Kuliah'],
       color_tint: '#FFFFFF',
       is_pinned: false,
-      word_count: 0,
+      word_count: wordCount,
       deleted_at: null,
       created_at: nowIso,
       updated_at: nowIso,
@@ -492,12 +581,20 @@ const MainShell: React.FC = () => {
     setActiveNotes(nextActive);
     await persistLocalSnapshot(userId, { activeNotes: nextActive });
 
+    const openEditorRoute = (noteId: string) => {
+      if (options?.replaceTopScreen) {
+        replaceTop({ name: 'editor', noteId });
+      } else {
+        push({ name: 'editor', noteId });
+      }
+    };
+
     if (!isOnlineRef.current || forcedOfflineRef.current) {
       await enqueueOfflineChange(userId, {
         type: 'upsert_note',
         note: localNote,
       });
-      push({ name: 'editor', noteId: localNote.id });
+      openEditorRoute(localNote.id);
       return;
     }
 
@@ -508,7 +605,7 @@ const MainShell: React.FC = () => {
       );
       setActiveNotes(syncedActive);
       await persistLocalSnapshot(userId, { activeNotes: syncedActive });
-      push({ name: 'editor', noteId: created.id });
+      openEditorRoute(created.id);
     } catch (err: unknown) {
       if (isLikelyNetworkError(err)) {
         reportNetworkFailure();
@@ -516,11 +613,23 @@ const MainShell: React.FC = () => {
           type: 'upsert_note',
           note: localNote,
         });
-        push({ name: 'editor', noteId: localNote.id });
+        openEditorRoute(localNote.id);
         return;
       }
       throw err;
     }
+  };
+
+  const handleCreateNewNote = () => createAndOpenNote();
+
+  const handleImportNotionDocument = async (doc: NotionPageDocument) => {
+    const convertedBlocks = convertNotionBlocksToNoteBlocks(doc.blocks);
+    await createAndOpenNote({
+      title: doc.title,
+      content: convertedBlocks,
+      labels: ['Notion'],
+      replaceTopScreen: true,
+    });
   };
 
   return (
@@ -536,6 +645,8 @@ const MainShell: React.FC = () => {
           const key =
             entry.name === 'editor'
               ? `editor-${entry.noteId}-${idx}-${language}`
+              : entry.name === 'notionPage'
+              ? `notionPage-${entry.page.id}-${idx}-${language}`
               : `${entry.name}-${idx}-${language}`;
 
           let content: React.ReactNode = null;
@@ -547,6 +658,11 @@ const MainShell: React.FC = () => {
                 categories={categories}
                 layoutMode={layoutMode}
                 isLoading={isLoadingData}
+                notionConnection={notionConnection}
+                notionPages={notionPages}
+                onSyncAll={async () => {
+                  await refreshData(userId, profile?.email);
+                }}
                 userInitials={initials}
                 avatarUrl={profile?.avatar_url}
                 onToggleLayoutMode={() =>
@@ -676,7 +792,7 @@ const MainShell: React.FC = () => {
                 onNavigateTab={(tab) => {
                   if (tab === 'trash') push({ name: 'trash' });
                   else if (tab === 'profile') push({ name: 'profile' });
-                  else if (tab === 'compose') handleCreateNewNote();
+                  else if (tab === 'notion') push({ name: 'notion' });
                 }}
               />
             );
@@ -690,6 +806,12 @@ const MainShell: React.FC = () => {
                 note={targetNote}
                 categories={categories}
                 userId={userId}
+                notionConnected={notionConnection.connected}
+                onUploadToNotion={async (snapshotNote) => {
+                  const uploaded = await uploadNoteToNotion(userId, snapshotNote);
+                  void refreshNotionSection(userId, true);
+                  return uploaded;
+                }}
                 onBack={() => {
                   refreshData(userId, profile?.email);
                   pop();
@@ -732,6 +854,37 @@ const MainShell: React.FC = () => {
                   }
                   replaceTop({ name: 'trash' });
                 }}
+              />
+            );
+          } else if (entry.name === 'notion') {
+            content = (
+              <NotionHubScreen
+                notionConnection={notionConnection}
+                notionPages={notionPages}
+                notionLoading={notionLoading}
+                layoutMode={layoutMode}
+                onToggleLayoutMode={() =>
+                  setLayoutMode((prev) => (prev === 'grid' ? 'list' : 'grid'))
+                }
+                onRefreshNotionPages={() =>
+                  void refreshNotionSection(userId, true)
+                }
+                onSelectNotionPage={(page) => {
+                  push({ name: 'notionPage', page });
+                }}
+                onOpenProfile={() => push({ name: 'profile' })}
+                onBack={pop}
+              />
+            );
+          } else if (entry.name === 'notionPage') {
+            content = (
+              <NotionPageViewerScreen
+                userId={userId}
+                page={entry.page}
+                workspaceName={notionConnection.workspaceName}
+                onBack={pop}
+                onImportAsNote={handleImportNotionDocument}
+                onPageUpdated={() => void refreshNotionSection(userId, true)}
               />
             );
           } else if (entry.name === 'trash') {
@@ -840,7 +993,10 @@ const MainShell: React.FC = () => {
                 activeNotes={activeNotes}
                 trashNotes={trashNotes}
                 categories={categories}
-                onBack={pop}
+                onBack={() => {
+                  void refreshNotionSection(userId, false);
+                  pop();
+                }}
                 onProfileUpdated={(updated) => {
                   setProfile(updated);
                   void persistLocalSnapshot(userId, { profile: updated });
@@ -891,7 +1047,11 @@ const MainShell: React.FC = () => {
           if (!recoverySaving) setRecoveryModalVisible(false);
         }}
       >
-        <View style={styles.recoveryBackdrop}>
+        <DismissibleModalBackdrop
+          disabled={recoverySaving}
+          onDismiss={() => setRecoveryModalVisible(false)}
+          style={styles.recoveryBackdrop}
+        >
           <View
             style={[
               styles.recoveryCard,
@@ -1012,7 +1172,7 @@ const MainShell: React.FC = () => {
               </Pressable>
             </View>
           </View>
-        </View>
+        </DismissibleModalBackdrop>
       </Modal>
     </SafeAreaView>
   );

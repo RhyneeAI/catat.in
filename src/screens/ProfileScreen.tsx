@@ -16,6 +16,8 @@ import {
 import { Feather, FontAwesome5 } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import Animated, { FadeInDown } from 'react-native-reanimated';
+import { DismissibleModalBackdrop } from '../components/DismissibleModalBackdrop';
+import { NotionLogo } from '../components/NotionLogo';
 import { ScalePressable } from '../components/ScalePressable';
 import { useLanguage } from '../context/LanguageContext';
 import { useNetwork } from '../context/NetworkContext';
@@ -37,7 +39,6 @@ import {
   disconnectNotion,
   loadNotionConnection,
   refreshNotionTargets,
-  selectNotionTarget,
 } from '../services/notionService';
 import {
   MAX_USERNAME_LENGTH,
@@ -96,6 +97,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [pendingAvatar, setPendingAvatar] =
     useState<ImagePicker.ImagePickerAsset | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [greetingIndex] = useState(() => Math.floor(Math.random() * 5));
 
   const [currentEmail, setCurrentEmail] = useState(profile.email || '');
   const [pendingNewEmail, setPendingNewEmail] = useState<string | null>(null);
@@ -373,11 +375,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     }
   };
 
-  const handleSelectNotionTarget = async (targetId: string) => {
-    const next = await selectNotionTarget(profile.id, targetId);
-    setNotionState(next);
-  };
-
   const handleDisconnectNotion = async () => {
     if (notionBusy) return;
     setNotionBusy(true);
@@ -610,9 +607,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               { backgroundColor: theme.colors.calloutBackground },
             ]}
           >
-            <FontAwesome5
-              name="cloud"
-              size={11}
+            <Feather
+              name="smile"
+              size={12}
               color={theme.colors.primaryDeep}
               style={{ marginRight: 6 }}
             />
@@ -622,7 +619,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 { color: theme.colors.primaryDeep },
               ]}
             >
-              {t.profile.cloudActive}
+              {
+                t.profile.greetingMessages[
+                greetingIndex % t.profile.greetingMessages.length
+                ]
+              }
             </Text>
           </View>
 
@@ -974,6 +975,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   color: theme.colors.textMuted,
                 }}
               >
+                {t.profile.googleSectionDesc}
               </Text>
             </View>
             {loadingGoogleStatus ? (
@@ -1072,19 +1074,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           ]}
         >
           <View style={styles.googleRow}>
-            <View
-              style={[
-                styles.notionIconBox,
-                {
-                  backgroundColor: theme.colors.textPrimary,
-                },
-              ]}
-            >
-              <Text
-                style={[styles.notionLetter, { color: theme.colors.surface }]}
-              >
-                N
-              </Text>
+            <View style={{ marginRight: 10 }}>
+              <NotionLogo size={36} />
             </View>
             <View style={{ flex: 1, marginRight: 10 }}>
               <Text
@@ -1102,6 +1093,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   color: theme.colors.textMuted,
                 }}
               >
+                {t.profile.notionSectionDesc}
               </Text>
             </View>
             <View
@@ -1172,83 +1164,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   {notionState.workspaceName || 'Notion Workspace'}
                 </Text>
               </View>
-
-              <Text
-                style={[
-                  styles.notionTargetsTitle,
-                  { color: theme.colors.textSecondary },
-                ]}
-              >
-                {t.profile.notionTargetsLabel}
-              </Text>
-
-              {notionState.targets.length === 0 ? (
-                <Text
-                  style={[
-                    styles.notionNoTargetsText,
-                    { color: theme.colors.textMuted },
-                  ]}
-                >
-                  {t.profile.notionNoTargets}
-                </Text>
-              ) : (
-                <View style={styles.notionTargetsList}>
-                  {notionState.targets.map((target) => {
-                    const isSelected = notionState.selectedTargetId === target.id;
-                    return (
-                      <ScalePressable
-                        key={target.id}
-                        onPress={() => handleSelectNotionTarget(target.id)}
-                        style={[
-                          styles.notionTargetChip,
-                          {
-                            backgroundColor: isSelected
-                              ? theme.colors.primaryHighlight
-                              : theme.colors.surfaceMuted,
-                            borderColor: isSelected
-                              ? theme.colors.primary
-                              : theme.colors.border,
-                          },
-                        ]}
-                      >
-                        <Feather
-                          name={
-                            target.objectType === 'database'
-                              ? 'database'
-                              : 'file-text'
-                          }
-                          size={12}
-                          color={
-                            isSelected
-                              ? theme.colors.primaryDeep
-                              : theme.colors.textSecondary
-                          }
-                        />
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            styles.notionTargetText,
-                            {
-                              color: isSelected
-                                ? theme.colors.primaryDeep
-                                : theme.colors.textPrimary,
-                            },
-                          ]}
-                        >
-                          {target.title}
-                        </Text>
-                        {isSelected ? (
-                          <Feather
-                            name="check"
-                            size={12}
-                            color={theme.colors.primaryDeep}
-                          />
-                        ) : null}
-                      </ScalePressable>
-                    );
-                  })}
-                </View>
-              )}
 
               <View style={styles.notionFooterActions}>
                 <ScalePressable
@@ -1654,10 +1569,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 {networkStatus === 'checking'
                   ? t.home.statusChecking
                   : networkStatus === 'online'
-                  ? `${t.home.statusOnline}${
-                      lastLatencyMs !== null ? ` · ${lastLatencyMs}ms` : ''
+                    ? `${t.home.statusOnline}${lastLatencyMs !== null ? ` · ${lastLatencyMs}ms` : ''
                     }`
-                  : t.home.statusOffline}
+                    : t.home.statusOffline}
               </Text>
             </View>
           </View>
@@ -1888,7 +1802,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           if (!uploadingAvatar) setPendingAvatar(null);
         }}
       >
-        <View style={styles.previewBackdrop}>
+        <DismissibleModalBackdrop
+          disabled={uploadingAvatar}
+          onDismiss={() => setPendingAvatar(null)}
+          style={styles.previewBackdrop}
+        >
           <View
             style={[
               styles.previewCard,
@@ -1988,7 +1906,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </ScalePressable>
             </View>
           </View>
-        </View>
+        </DismissibleModalBackdrop>
       </Modal>
     </View>
   );

@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -16,10 +18,13 @@ import Animated, {
   useAnimatedRef,
 } from 'react-native-reanimated';
 import Sortable, { SortableGridRenderItem } from 'react-native-sortables';
+import { DismissibleModalBackdrop } from '../components/DismissibleModalBackdrop';
 import { NoteBackgroundPattern } from '../components/NoteBackgroundPattern';
 import { ScalePressable } from '../components/ScalePressable';
 import { useLanguage } from '../context/LanguageContext';
+import { useNetwork } from '../context/NetworkContext';
 import { useTheme } from '../context/ThemeContext';
+import { UploadNoteToNotionResult } from '../services/notionService';
 import { translateCategoryName } from '../i18n/translations';
 import {
   addBlockToNote,
@@ -34,12 +39,14 @@ import {
   loadDragToastCount,
   loadNoteHistory,
   MAX_DRAG_TOAST_COUNT,
+  MAX_NOTE_LABELS,
   parseLabelBadge,
   removeBlockFromNote,
   saveNoteHistory,
   toggleChecklistItemInBlocks,
   updateBlockInNote,
   uploadNoteImageAttachment,
+  upsertLimitedLabels,
 } from '../services/notesService';
 import {
   BADGE_PALETTES,
@@ -66,6 +73,8 @@ interface NoteEditorScreenProps {
   note: Note;
   categories: Category[];
   userId: string;
+  notionConnected?: boolean;
+  onUploadToNotion?: (currentNote: Note) => Promise<UploadNoteToNotionResult>;
   onBack: () => void;
   onSaveNote: (updated: Note) => Promise<void>;
   onMoveToTrash: (noteId: string) => Promise<void>;
@@ -85,18 +94,23 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
   note,
   categories,
   userId,
+  notionConnected = false,
+  onUploadToNotion,
   onBack,
   onSaveNote,
   onMoveToTrash,
 }) => {
   const { theme, mode } = useTheme();
   const { language, t } = useLanguage();
+  const { isOnline, forcedOffline } = useNetwork();
   const scrollableRef = useAnimatedRef<Animated.ScrollView>();
   const [title, setTitle] = useState(note.title);
   const [blocks, setBlocks] = useState<NoteBlock[]>(note.content);
   const [starterDraft, setStarterDraft] = useState('');
   const [labels, setLabels] = useState<string[]>(
-    note.labels.length > 0 ? note.labels : ['Kuliah']
+    note.labels.length > 0
+      ? note.labels.slice(0, MAX_NOTE_LABELS)
+      : ['Kuliah']
   );
   const [categoryId, setCategoryId] = useState<string | null>(note.category_id);
   const [isPinned, setIsPinned] = useState<boolean>(note.is_pinned);
@@ -106,6 +120,11 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving'>('saved');
   const [showDragToast, setShowDragToast] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadingNotion, setUploadingNotion] = useState(false);
+  const [notionUploadNotice, setNotionUploadNotice] = useState<{
+    text: string;
+    isError?: boolean;
+  } | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   const [tintPickerVisible, setTintPickerVisible] = useState(false);
@@ -141,7 +160,10 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
   const draftRef = useRef({
     title: note.title,
     blocks: note.content,
-    labels: note.labels.length > 0 ? note.labels : ['Kuliah'],
+    labels:
+      note.labels.length > 0
+        ? note.labels.slice(0, MAX_NOTE_LABELS)
+        : ['Kuliah'],
     categoryId: note.category_id,
     isPinned: note.is_pinned,
     colorTint: note.color_tint || '#FFFFFF',
@@ -463,18 +485,12 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
   };
 
   const handleUpsertBadge = (name: string, variant: BadgeVariant) => {
-    const cleanName = name.trim();
-    if (!cleanName) {
+    const res = upsertLimitedLabels(labels, name, variant, MAX_NOTE_LABELS);
+    if (res.limitReached) {
       return;
     }
-    const encoded = formatLabelBadge(cleanName, variant);
-    const filtered = labels.filter(
-      (item) =>
-        parseLabelBadge(item).name.toLowerCase() !== cleanName.toLowerCase()
-    );
-    const nextLabels = [...filtered, encoded];
-    setLabels(nextLabels);
-    scheduleSaveAfterEdit({ labels: nextLabels });
+    setLabels(res.labels);
+    scheduleSaveAfterEdit({ labels: res.labels });
   };
 
   const handleUndo = () => {
@@ -1020,8 +1036,13 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
         </ScalePressable>
       </View>
 
-      {/* Floating Meta Bar: Autosave + Undo / Redo / Pin / Background */}
-      <View style={styles.metaBar}>
+      {/* Floating Horizontal Meta Slider: Autosave + Undo / Redo / Pin / Theme / Upload Notion */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.metaBarScroll}
+        contentContainerStyle={styles.metaBar}
+      >
         <View
           style={[
             styles.autosavePill,
@@ -1132,8 +1153,115 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
               color={theme.colors.textSecondary}
             />
           </ScalePressable>
+
+          {notionConnected && onUploadToNotion ? (
+            <ScalePressable
+              onPress={async () => {
+                if (uploadingNotion) return;
+                if (!isOnline || forcedOffline) {
+                  setNotionUploadNotice({
+                    text: t.editor.uploadNotionOffline,
+                    isError: true,
+                  });
+                  return;
+                }
+                setUploadingNotion(true);
+                setNotionUploadNotice(null);
+                try {
+                  const snapshotNote: Note = {
+                    ...noteRef.current,
+                    title: draftRef.current.title,
+                    content: draftRef.current.blocks,
+                    labels: draftRef.current.labels,
+                    category_id: draftRef.current.categoryId,
+                    is_pinned: draftRef.current.isPinned,
+                    color_tint: draftRef.current.colorTint,
+                    word_count: calculateWordCount(
+                      draftRef.current.title,
+                      draftRef.current.blocks
+                    ),
+                  };
+                  const uploaded = await onUploadToNotion(snapshotNote);
+                  setNotionUploadNotice({
+                    text: `${t.editor.uploadNotionSuccess} ${uploaded.targetTitle}`,
+                    isError: false,
+                  });
+                } catch (err: unknown) {
+                  setNotionUploadNotice({
+                    text:
+                      err instanceof Error
+                        ? err.message
+                        : 'Failed to upload note to Notion.',
+                    isError: true,
+                  });
+                } finally {
+                  setUploadingNotion(false);
+                }
+              }}
+              style={[
+                styles.notionUploadPillBtn,
+                {
+                  backgroundColor: theme.colors.primaryHighlight,
+                  borderColor: theme.colors.primary,
+                  opacity: uploadingNotion ? 0.65 : 1,
+                },
+              ]}
+            >
+              {uploadingNotion ? (
+                <ActivityIndicator
+                  size={12}
+                  color={theme.colors.primaryDeep}
+                />
+              ) : (
+                <Feather
+                  name="upload-cloud"
+                  size={13}
+                  color={theme.colors.primaryDeep}
+                />
+              )}
+              <Text
+                style={[
+                  styles.notionUploadPillText,
+                  { color: theme.colors.primaryDeep },
+                ]}
+              >
+                {uploadingNotion
+                  ? t.editor.uploadingNotionBtn
+                  : t.editor.uploadNotionBtn}
+              </Text>
+            </ScalePressable>
+          ) : null}
         </View>
-      </View>
+      </ScrollView>
+
+      {notionUploadNotice ? (
+        <View
+          style={[
+            styles.notionNoticeBanner,
+            {
+              backgroundColor: notionUploadNotice.isError
+                ? theme.colors.dangerSurface
+                : theme.colors.calloutBackground,
+              borderColor: notionUploadNotice.isError
+                ? theme.colors.danger
+                : theme.colors.border,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.notionNoticeText,
+              {
+                color: notionUploadNotice.isError
+                  ? theme.colors.danger
+                  : theme.colors.primaryDeep,
+              },
+            ]}
+          >
+            {notionUploadNotice.text}
+          </Text>
+        </View>
+      ) : null}
 
       {/* Context Chips & Word Count Row */}
       <View style={styles.contextChipsRow}>
@@ -1177,28 +1305,30 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
             );
           })}
 
-          <Pressable
-            onPress={() => setLabelModalVisible(true)}
-            style={[
-              styles.addLabelBtn,
-              { backgroundColor: theme.colors.surfaceMuted },
-            ]}
-          >
-            <Feather
-              name="plus"
-              size={11}
-              color={theme.colors.textSecondary}
-              style={{ marginRight: 3 }}
-            />
-            <Text
+          {labels.length < MAX_NOTE_LABELS ? (
+            <Pressable
+              onPress={() => setLabelModalVisible(true)}
               style={[
-                styles.addLabelBtnText,
-                { color: theme.colors.textSecondary },
+                styles.addLabelBtn,
+                { backgroundColor: theme.colors.surfaceMuted },
               ]}
             >
-              {t.editor.labelBtn}
-            </Text>
-          </Pressable>
+              <Feather
+                name="plus"
+                size={11}
+                color={theme.colors.textSecondary}
+                style={{ marginRight: 3 }}
+              />
+              <Text
+                style={[
+                  styles.addLabelBtnText,
+                  { color: theme.colors.textSecondary },
+                ]}
+              >
+                {t.editor.labelBtn}
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
 
         <Text style={[styles.timestampMeta, { color: theme.colors.textMuted }]}>
@@ -1468,7 +1598,10 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
         animationType="fade"
         onRequestClose={() => setPreviewImageUrl(null)}
       >
-        <View style={styles.fullscreenModalBackdrop}>
+        <DismissibleModalBackdrop
+          onDismiss={() => setPreviewImageUrl(null)}
+          style={styles.fullscreenModalBackdrop}
+        >
           <Pressable
             onPress={() => setPreviewImageUrl(null)}
             style={styles.fullscreenCloseBtn}
@@ -1491,7 +1624,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
               resizeMode="contain"
             />
           ) : null}
-        </View>
+        </DismissibleModalBackdrop>
       </Modal>
 
       {/* Text Color Picker Modal (MS Word-style selection coloring) */}
@@ -1501,7 +1634,10 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
         animationType="fade"
         onRequestClose={() => setTextColorModalVisible(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <DismissibleModalBackdrop
+          onDismiss={() => setTextColorModalVisible(false)}
+          style={styles.modalBackdrop}
+        >
           <View
             style={[
               styles.modalCard,
@@ -1562,7 +1698,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
               ))}
             </View>
           </View>
-        </View>
+        </DismissibleModalBackdrop>
       </Modal>
 
       {/* Background Color Tint + Mosaic & Texture Picker Modal */}
@@ -1572,7 +1708,10 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
         animationType="fade"
         onRequestClose={() => setTintPickerVisible(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <DismissibleModalBackdrop
+          onDismiss={() => setTintPickerVisible(false)}
+          style={styles.modalBackdrop}
+        >
           <View
             style={[
               styles.modalCard,
@@ -1674,7 +1813,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
               ))}
             </View>
           </View>
-        </View>
+        </DismissibleModalBackdrop>
       </Modal>
 
       {/* Add Label / Category Modal with Bootstrap Badge Color Switcher */}
@@ -1684,7 +1823,10 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
         animationType="fade"
         onRequestClose={() => setLabelModalVisible(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <DismissibleModalBackdrop
+          onDismiss={() => setLabelModalVisible(false)}
+          style={styles.modalBackdrop}
+        >
           <View
             style={[
               styles.modalCard,
@@ -1697,7 +1839,15 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
             <Text
               style={[styles.modalTitle, { color: theme.colors.textPrimary }]}
             >
-              {t.editor.labelModalTitle}
+              {t.editor.labelModalTitle} ({labels.length}/{MAX_NOTE_LABELS})
+            </Text>
+            <Text
+              style={[
+                styles.modalSubLabel,
+                { color: theme.colors.textMuted, marginTop: -4 },
+              ]}
+            >
+              {t.editor.labelLimitHint}
             </Text>
 
             <Text
@@ -1832,7 +1982,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
               </Pressable>
             </View>
           </View>
-        </View>
+        </DismissibleModalBackdrop>
       </Modal>
     </View>
   );
@@ -1860,12 +2010,17 @@ const styles = StyleSheet.create({
   deleteTopBtn: {
     padding: 6,
   },
+  metaBarScroll: {
+    flexGrow: 0,
+  },
   metaBar: {
+    flexGrow: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 10,
+    gap: 10,
   },
   autosavePill: {
     flexDirection: 'row',
@@ -1895,6 +2050,31 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  notionUploadPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+  },
+  notionUploadPillText: {
+    fontSize: 11,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  notionNoticeBanner: {
+    marginHorizontal: 16,
+    marginBottom: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  notionNoticeText: {
+    fontSize: 12,
+    fontFamily: FONT_FAMILIES.semibold,
   },
   contextChipsRow: {
     flexDirection: 'row',

@@ -40,12 +40,42 @@ export function parseLabelBadge(rawLabel: string): ParsedLabelBadge {
   return { name: trimmed || 'Umum', variant: 'primary' };
 }
 
+export const MAX_NOTE_LABELS = 3;
+
 export function formatLabelBadge(name: string, variant: BadgeVariant = 'primary'): string {
   const cleanName = name.trim();
   if (!cleanName) {
     return '';
   }
   return variant === 'primary' ? cleanName : `${cleanName}::${variant}`;
+}
+
+export function upsertLimitedLabels(
+  currentLabels: string[],
+  name: string,
+  variant: BadgeVariant,
+  maxLabels: number = MAX_NOTE_LABELS
+): { labels: string[]; limitReached: boolean } {
+  const cleanName = name.trim();
+  if (!cleanName) {
+    return { labels: currentLabels.slice(0, maxLabels), limitReached: false };
+  }
+  const encoded = formatLabelBadge(cleanName, variant);
+  const existingIdx = currentLabels.findIndex(
+    (item) =>
+      parseLabelBadge(item).name.toLowerCase() === cleanName.toLowerCase()
+  );
+  if (existingIdx >= 0) {
+    const canonicalName = parseLabelBadge(currentLabels[existingIdx]).name;
+    const updated = currentLabels.map((item, idx) =>
+      idx === existingIdx ? formatLabelBadge(canonicalName, variant) : item
+    );
+    return { labels: updated.slice(0, maxLabels), limitReached: false };
+  }
+  if (currentLabels.length >= maxLabels) {
+    return { labels: currentLabels.slice(0, maxLabels), limitReached: true };
+  }
+  return { labels: [...currentLabels, encoded], limitReached: false };
 }
 
 export function getNotePrimaryBadge(note: Note): ParsedLabelBadge {

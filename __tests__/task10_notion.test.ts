@@ -1,12 +1,27 @@
 import {
+  appendNotionBlock,
   connectNotionWithToken,
+  convertNoteBlocksToNotionBlocks,
+  convertNotionBlocksToNoteBlocks,
+  deleteNotionBlock,
   disconnectNotion,
   extractNotionTargetTitle,
+  fetchNotionPageDocument,
+  fetchNotionPages,
+  loadCachedNotionPageDocument,
+  loadCachedNotionPages,
   loadNotionConnection,
+  parseNotionBlock,
   refreshNotionTargets,
   selectNotionTarget,
+  toggleNotionTodoBlock,
+  updateNotionBlockText,
+  updateNotionPageTitle,
+  uploadNoteToNotion,
   validateNotionToken,
 } from '../src/services/notionService';
+import { translations } from '../src/i18n/translations';
+import { pushRoute, popRoute } from '../src/navigation/stackNavigation';
 import { inMemoryStorageAdapter } from '../src/services/supabaseClient';
 
 describe('Task 10: Notion Initial Connection Setup', () => {
@@ -178,5 +193,462 @@ describe('Task 10: Notion Initial Connection Setup', () => {
 
     expect(res.workspaceName).toBe('Web Workspace');
     expect(proxyFetch).toHaveBeenCalledTimes(2);
+  });
+
+  test('parses Notion blocks and converts them cleanly into CATAT.IN note blocks', () => {
+    const h2 = parseNotionBlock({
+      id: 'b-h2',
+      type: 'heading_2',
+      heading_2: { rich_text: [{ plain_text: 'Sprint Goals' }] },
+    });
+    const todo1 = parseNotionBlock({
+      id: 'b-t1',
+      type: 'to_do',
+      to_do: {
+        checked: true,
+        rich_text: [{ plain_text: 'Connect Notion' }],
+      },
+    });
+    const bullet1 = parseNotionBlock({
+      id: 'b-bu1',
+      type: 'bulleted_list_item',
+      bulleted_list_item: { rich_text: [{ plain_text: 'Review notes' }] },
+    });
+    const callout = parseNotionBlock({
+      id: 'b-co1',
+      type: 'callout',
+      callout: {
+        icon: { type: 'emoji', emoji: '📌' },
+        rich_text: [{ plain_text: 'Remember offline cache' }],
+      },
+    });
+    const paragraph = parseNotionBlock({
+      id: 'b-p1',
+      type: 'paragraph',
+      paragraph: {
+        rich_text: [
+          {
+            plain_text: 'Highlighted line',
+            annotations: { bold: true, italic: false, color: 'blue' },
+          },
+        ],
+      },
+    });
+    const img = parseNotionBlock({
+      id: 'b-img',
+      type: 'image',
+      image: {
+        external: { url: 'https://example.com/pic.png' },
+        caption: [{ plain_text: 'Diagram' }],
+      },
+    });
+
+    expect(h2.type).toBe('heading_2');
+    expect(todo1.checked).toBe(true);
+    expect(callout.iconEmoji).toBe('📌');
+    expect(paragraph.richText[0]).toMatchObject({
+      text: 'Highlighted line',
+      bold: true,
+      color: 'blue',
+    });
+    expect(img.imageUrl).toBe('https://example.com/pic.png');
+
+    const converted = convertNotionBlocksToNoteBlocks([
+      h2,
+      todo1,
+      bullet1,
+      callout,
+      paragraph,
+      img,
+    ]);
+    expect(converted.map((b) => b.type)).toEqual([
+      'heading',
+      'checklist',
+      'bullets',
+      'callout',
+      'paragraph',
+      'image',
+    ]);
+  });
+
+  test('fetches, caches, and reloads Notion pages and full page documents', async () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: async (k: string) => store.get(k) ?? null,
+      setItem: async (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: async (k: string) => {
+        store.delete(k);
+      },
+    };
+    await storage.setItem('catatin_notion_token_u3', 'ntn_validtoken123456789');
+
+    const mockFetch = jest.fn(async (url: string | URL | Request) => {
+      const targetUrl = String(url);
+      if (targetUrl.endsWith('/search')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            results: [
+              {
+                id: 'page-101',
+                object: 'page',
+                last_edited_time: '2026-12-09T10:00:00.000Z',
+                icon: { type: 'emoji', emoji: '📝' },
+                url: 'https://www.notion.so/page-101',
+                properties: {
+                  title: {
+                    type: 'title',
+                    title: [{ plain_text: 'Architecture Spec' }],
+                  },
+                },
+              },
+            ],
+          }),
+        } as Response;
+      }
+      if (targetUrl.endsWith('/pages/page-101')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: 'page-101',
+            object: 'page',
+            last_edited_time: '2026-12-09T10:00:00.000Z',
+            icon: { type: 'emoji', emoji: '📝' },
+            url: 'https://www.notion.so/page-101',
+            properties: {
+              title: {
+                type: 'title',
+                title: [{ plain_text: 'Architecture Spec' }],
+              },
+            },
+          }),
+        } as Response;
+      }
+      if (targetUrl.includes('/blocks/page-101/children')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            has_more: false,
+            results: [
+              {
+                id: 'blk-1',
+                type: 'heading_1',
+                heading_1: { rich_text: [{ plain_text: 'Overview' }] },
+              },
+              {
+                id: 'blk-2',
+                type: 'paragraph',
+                paragraph: { rich_text: [{ plain_text: 'Rendered natively' }] },
+              },
+            ],
+          }),
+        } as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ results: [] }),
+      } as Response;
+    }) as unknown as typeof fetch;
+
+    const pages = await fetchNotionPages('u3', {
+      fetchFn: mockFetch,
+      proxyUrl: null,
+      secretStorage: storage,
+      metaStorage: storage,
+    });
+    expect(pages).toHaveLength(1);
+    expect(pages[0].iconEmoji).toBe('📝');
+
+    const cachedPages = await loadCachedNotionPages('u3', storage);
+    expect(cachedPages[0].title).toBe('Architecture Spec');
+
+    const doc = await fetchNotionPageDocument('u3', 'page-101', pages[0], {
+      fetchFn: mockFetch,
+      proxyUrl: null,
+      secretStorage: storage,
+      metaStorage: storage,
+    });
+    expect(doc.title).toBe('Architecture Spec');
+    expect(doc.blocks).toHaveLength(2);
+    expect(doc.blocks[1].plainText).toBe('Rendered natively');
+
+    const cachedDoc = await loadCachedNotionPageDocument('u3', 'page-101', storage);
+    expect(cachedDoc?.blocks[0].plainText).toBe('Overview');
+  });
+
+  test('navStack pushes and pops notion and notionPage routes without duplicating same page', () => {
+    const pageA = { id: 'p-1', title: 'Page A', objectType: 'page' as const };
+    const pageB = { id: 'p-2', title: 'Page B', objectType: 'page' as const };
+    let stack = pushRoute([{ name: 'home' }], { name: 'notion' });
+    stack = pushRoute(stack, { name: 'notion' });
+    expect(stack).toHaveLength(2);
+    stack = pushRoute(stack, { name: 'notionPage', page: pageA });
+    stack = pushRoute(stack, { name: 'notionPage', page: pageA });
+    expect(stack).toHaveLength(3);
+    stack = pushRoute(stack, { name: 'notionPage', page: pageB });
+    expect(stack).toHaveLength(4);
+    const popped = popRoute(stack);
+    expect(popped.popped).toBe(true);
+    expect(popped.nextStack).toHaveLength(3);
+    expect(translations.id.home.navNotion).toBe('Notion');
+    expect(translations.en.home.navNotion).toBe('Notion');
+  });
+
+  test('converts CATAT.IN note blocks and uploads a local note into a Notion database target', async () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: async (k: string) => store.get(k) ?? null,
+      setItem: async (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: async (k: string) => {
+        store.delete(k);
+      },
+    };
+    await storage.setItem('catatin_notion_token_u4', 'ntn_validtoken123456789');
+    await storage.setItem(
+      'catatin_notion_meta_u4',
+      JSON.stringify({
+        connected: true,
+        workspaceName: 'Work',
+        botName: 'Bot',
+        selectedTargetId: 'db-target',
+        selectedTargetTitle: 'Notes DB',
+        targets: [
+          { id: 'db-target', title: 'Notes DB', objectType: 'database' },
+        ],
+        connectedAt: '2026-12-09T10:00:00.000Z',
+      })
+    );
+
+    const converted = convertNoteBlocksToNotionBlocks([
+      { id: '1', type: 'heading', level: 2, content: 'Header' },
+      {
+        id: '2',
+        type: 'paragraph',
+        content: 'Body text',
+        format: { bold: true },
+      },
+      {
+        id: '3',
+        type: 'checklist',
+        items: [{ id: 'c1', text: 'Ship it', checked: true }],
+      },
+      { id: '4', type: 'bullets', items: ['Point A'] },
+      {
+        id: '5',
+        type: 'image',
+        url: 'https://cdn.example.com/img.png',
+        filename: 'img.png',
+      },
+    ]);
+    expect(converted.map((c) => c.type)).toEqual([
+      'heading_2',
+      'paragraph',
+      'to_do',
+      'bulleted_list_item',
+      'image',
+    ]);
+
+    const calls: { url: string; method?: string; body?: string }[] = [];
+    const mockFetch = jest.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const targetUrl = String(url);
+      calls.push({
+        url: targetUrl,
+        method: init?.method,
+        body: init?.body ? String(init.body) : undefined,
+      });
+      if (targetUrl.endsWith('/databases/db-target')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            properties: {
+              Title: { type: 'title' },
+            },
+          }),
+        } as Response;
+      }
+      if (targetUrl.endsWith('/pages')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: 'new-notion-page',
+            url: 'https://notion.so/new-notion-page',
+          }),
+        } as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ results: [] }),
+      } as Response;
+    }) as unknown as typeof fetch;
+
+    const result = await uploadNoteToNotion(
+      'u4',
+      {
+        id: 'local-1',
+        user_id: 'u4',
+        category_id: null,
+        title: 'Local Sprint Note',
+        content: [
+          { id: '1', type: 'paragraph', content: 'Hello Notion' },
+        ],
+        labels: [],
+        color_tint: '#FFFFFF',
+        is_pinned: false,
+        word_count: 2,
+        deleted_at: null,
+        created_at: '2026-12-09T10:00:00.000Z',
+        updated_at: '2026-12-09T10:00:00.000Z',
+      },
+      {
+        fetchFn: mockFetch,
+        proxyUrl: null,
+        secretStorage: storage,
+        metaStorage: storage,
+      }
+    );
+
+    expect(result.pageId).toBe('new-notion-page');
+    expect(result.targetTitle).toBe('Notes DB');
+    const postPageCall = calls.find(
+      (c) => c.url.endsWith('/pages') && c.method === 'POST'
+    );
+    expect(postPageCall).toBeDefined();
+    const sentPayload = JSON.parse(postPageCall!.body!);
+    expect(sentPayload.parent).toEqual({ database_id: 'db-target' });
+    expect(sentPayload.properties.Title.title[0].text.content).toBe(
+      'Local Sprint Note'
+    );
+  });
+
+  test('edits Notion title, toggles to_do, updates block, appends block, and deletes block in cache and API', async () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: async (k: string) => store.get(k) ?? null,
+      setItem: async (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: async (k: string) => {
+        store.delete(k);
+      },
+    };
+    await storage.setItem('catatin_notion_token_u5', 'ntn_validtoken123456789');
+    await storage.setItem(
+      'catatin_notion_page_doc_u5_pg-5',
+      JSON.stringify({
+        pageId: 'pg-5',
+        title: 'Old Title',
+        iconEmoji: null,
+        lastEditedTime: '2026-12-09T10:00:00.000Z',
+        url: 'https://notion.so/pg-5',
+        fetchedAt: '2026-12-09T10:00:00.000Z',
+        blocks: [
+          {
+            id: 'blk-todo',
+            type: 'to_do',
+            richText: [{ text: 'Check me' }],
+            plainText: 'Check me',
+            checked: false,
+          },
+        ],
+      })
+    );
+
+    const mockFetch = jest.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const targetUrl = String(url);
+      if (targetUrl.endsWith('/pages/pg-5') && init?.method === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ properties: { Name: { type: 'title' } } }),
+        } as Response;
+      }
+      if (targetUrl.endsWith('/pages/pg-5') && init?.method === 'PATCH') {
+        return { ok: true, status: 200, json: async () => ({ id: 'pg-5' }) } as Response;
+      }
+      if (targetUrl.endsWith('/blocks/blk-todo') && init?.method === 'PATCH') {
+        const parsed = JSON.parse(String(init.body));
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: 'blk-todo',
+            type: 'to_do',
+            to_do: {
+              checked: parsed.to_do.checked,
+              rich_text: [{ plain_text: parsed.to_do.rich_text[0].text.content }],
+            },
+          }),
+        } as Response;
+      }
+      if (targetUrl.endsWith('/blocks/pg-5/children') && init?.method === 'PATCH') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            results: [
+              {
+                id: 'blk-added',
+                type: 'paragraph',
+                paragraph: { rich_text: [{ plain_text: 'Appended line' }] },
+              },
+            ],
+          }),
+        } as Response;
+      }
+      if (targetUrl.endsWith('/blocks/blk-added') && init?.method === 'DELETE') {
+        return { ok: true, status: 200, json: async () => ({ id: 'blk-added' }) } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    }) as unknown as typeof fetch;
+
+    const opts = {
+      fetchFn: mockFetch,
+      proxyUrl: null,
+      secretStorage: storage,
+      metaStorage: storage,
+    };
+
+    const renamed = await updateNotionPageTitle('u5', 'pg-5', 'New Title', opts);
+    expect(renamed).toBe('New Title');
+
+    const toggled = await toggleNotionTodoBlock(
+      'u5',
+      'pg-5',
+      {
+        id: 'blk-todo',
+        type: 'to_do',
+        richText: [{ text: 'Check me' }],
+        plainText: 'Check me',
+        checked: false,
+      },
+      true,
+      opts
+    );
+    expect(toggled.checked).toBe(true);
+
+    const edited = await updateNotionBlockText('u5', 'pg-5', toggled, 'Updated task', opts);
+    expect(edited.plainText).toBe('Updated task');
+
+    const added = await appendNotionBlock('u5', 'pg-5', 'paragraph', 'Appended line', opts);
+    expect(added).toHaveLength(1);
+    expect(added[0].id).toBe('blk-added');
+
+    await deleteNotionBlock('u5', 'pg-5', 'blk-added', opts);
+
+    const cached = await loadCachedNotionPageDocument('u5', 'pg-5', storage);
+    expect(cached?.title).toBe('New Title');
+    expect(cached?.blocks).toHaveLength(1);
+    expect(cached?.blocks[0].plainText).toBe('Updated task');
   });
 });

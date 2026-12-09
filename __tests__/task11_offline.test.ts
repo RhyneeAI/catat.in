@@ -63,6 +63,12 @@ describe('Task 11: Strict Offline/Online Detection & Sync Queue', () => {
     ).toBe(false);
 
     expect(isLikelyNetworkError(new TypeError('Failed to fetch'))).toBe(true);
+    expect(isLikelyNetworkError(new TypeError('Network request failed'))).toBe(true);
+    expect(
+      isLikelyNetworkError(
+        new TypeError("Cannot read properties of undefined (reading 'id')")
+      )
+    ).toBe(false);
     expect(isLikelyNetworkError(new Error('Invalid JWT'))).toBe(false);
   });
 

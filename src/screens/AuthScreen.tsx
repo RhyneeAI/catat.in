@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { Feather, FontAwesome5 } from '@expo/vector-icons';
 import Animated, { FadeInDown } from 'react-native-reanimated';
+import { DismissibleModalBackdrop } from '../components/DismissibleModalBackdrop';
 import { ScalePressable } from '../components/ScalePressable';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
@@ -591,7 +592,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
         animationType="fade"
         onRequestClose={() => setForgotModalVisible(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <DismissibleModalBackdrop
+          onDismiss={() => setForgotModalVisible(false)}
+          style={styles.modalBackdrop}
+        >
           <View
             style={[
               styles.modalCard,
@@ -746,7 +750,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
               </ScalePressable>
             </View>
           </View>
-        </View>
+        </DismissibleModalBackdrop>
       </Modal>
     </ScrollView>
   );

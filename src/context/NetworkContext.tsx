@@ -83,7 +83,9 @@ export const NetworkProvider: React.FC<{ children: React.ReactNode }> = ({
       return stabilityRef.current.status === 'online';
     }
     probeInFlightRef.current = true;
-    setIsChecking(true);
+    if (manualVerify) {
+      setIsChecking(true);
+    }
     try {
       const result = await probeBackendReachability();
       setLastLatencyMs(result.latencyMs);
@@ -97,7 +99,9 @@ export const NetworkProvider: React.FC<{ children: React.ReactNode }> = ({
       return next.status === 'online';
     } finally {
       probeInFlightRef.current = false;
-      setIsChecking(false);
+      if (manualVerify) {
+        setIsChecking(false);
+      }
     }
   }, []);
 
@@ -139,7 +143,8 @@ export const NetworkProvider: React.FC<{ children: React.ReactNode }> = ({
       forcedOfflineRef.current = saved;
       setForcedOfflineState(saved);
       if (!saved) {
-        void checkNow(true);
+        // Use hysteresis on startup so a slow initial TLS/Metro load does not immediately trip offline
+        void checkNow(false);
       } else {
         setStability({
           status: 'offline',
@@ -184,13 +189,15 @@ export const NetworkProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, [checkNow]);
 
-  // Exponential backoff probes while offline, gentle heartbeat while online
+  // Fast confirmation after first recovery probe, backoff while offline, gentle heartbeat while online
   useEffect(() => {
     if (forcedOffline) return;
 
     const delayMs =
       stability.status === 'offline'
-        ? computeBackoffDelayMs(stability.consecutiveFailures)
+        ? stability.consecutiveSuccesses > 0
+          ? 400
+          : computeBackoffDelayMs(stability.consecutiveFailures)
         : 25000;
 
     const timer = setTimeout(() => {
