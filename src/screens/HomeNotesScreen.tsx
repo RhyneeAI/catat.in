@@ -1051,8 +1051,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                           accountId: notionConnection.activeAccountId || 'default',
                           workspaceName:
                             notionConnection.workspaceName || t.home.notionHubTitle,
-                          botName:
-                            notionConnection.botName || 'CATAT.IN Integration',
+                          botName: notionConnection.botName || 'Notion',
                           selectedTargetId: notionConnection.selectedTargetId,
                           selectedTargetTitle:
                             notionConnection.selectedTargetTitle,
@@ -1150,10 +1149,6 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                             ? p.accountId === acct.accountId
                             : idx === 0
                         ).length;
-                        const isDefaultWorkspace =
-                          connectedNotionAccounts.length > 1 &&
-                          acct.accountId === notionConnection?.activeAccountId;
-
                         return (
                           <ScalePressable
                             key={acct.accountId}
@@ -1166,50 +1161,22 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                               styles.notionConnectBanner,
                               {
                                 backgroundColor: theme.colors.surface,
-                                borderColor: isDefaultWorkspace
-                                  ? theme.colors.primary
-                                  : theme.colors.border,
+                                borderColor: theme.colors.border,
                               },
                             ]}
                           >
                             <View style={styles.notionLauncherLeft}>
                               <NotionLogo size={38} />
                               <View style={styles.notionConnectInfo}>
-                                <View style={styles.notionAccountTitleRow}>
-                                  <Text
-                                    numberOfLines={1}
-                                    style={[
-                                      styles.notionConnectTitle,
-                                      {
-                                        color: theme.colors.textPrimary,
-                                        marginBottom: 0,
-                                        flexShrink: 1,
-                                      },
-                                    ]}
-                                  >
-                                    {acct.workspaceName || t.home.notionHubTitle}
-                                  </Text>
-                                  {isDefaultWorkspace ? (
-                                    <View
-                                      style={[
-                                        styles.notionDefaultPill,
-                                        {
-                                          backgroundColor:
-                                            theme.colors.primaryHighlight,
-                                        },
-                                      ]}
-                                    >
-                                      <Text
-                                        style={[
-                                          styles.notionDefaultPillText,
-                                          { color: theme.colors.primaryDeep },
-                                        ]}
-                                      >
-                                        {t.profile.notionActiveUploadBadge}
-                                      </Text>
-                                    </View>
-                                  ) : null}
-                                </View>
+                                <Text
+                                  numberOfLines={1}
+                                  style={[
+                                    styles.notionConnectTitle,
+                                    { color: theme.colors.textPrimary },
+                                  ]}
+                                >
+                                  {acct.workspaceName || t.home.notionHubTitle}
+                                </Text>
                                 <Text
                                   numberOfLines={1}
                                   style={[
@@ -1218,8 +1185,8 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                                   ]}
                                 >
                                   {acctPageCount > 0
-                                    ? `${acctPageCount} ${t.home.notionPagesSuffix} · ${acct.botName}`
-                                    : `${t.home.notionLiveSyncBadge} · ${acct.botName}`}
+                                    ? `${acctPageCount} ${t.home.notionPagesSuffix}`
+                                    : t.home.notionLiveSyncBadge}
                                 </Text>
                               </View>
                             </View>
@@ -1866,20 +1833,5 @@ const styles = StyleSheet.create({
   },
   notionAccountsStack: {
     gap: 10,
-  },
-  notionAccountTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 2,
-  },
-  notionDefaultPill: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 9999,
-  },
-  notionDefaultPillText: {
-    fontSize: 10,
-    fontFamily: FONT_FAMILIES.bold,
   },
 });

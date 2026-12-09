@@ -354,7 +354,7 @@ export const translations: Record<AppLanguage, Translations> = {
       notionRefreshBtn: 'Muat Ulang',
       notionConnectHintTitle: 'Hubungkan Workspace Notion',
       notionConnectHintDesc:
-        'Tampilkan, baca, dan edit halaman Notion langsung di Catat.in.',
+        'Tampilkan, baca, dan edit halaman Notion secara langsung.',
       notionOpenProfileBtn: 'Atur di Profil',
       notionEmptyPages:
         'Belum ada halaman Notion yang dibagikan ke integrasi. Buka Notion → ··· → Connect to integrasi.',
@@ -639,7 +639,7 @@ export const translations: Record<AppLanguage, Translations> = {
       notionRefreshBtn: 'Refresh',
       notionConnectHintTitle: 'Connect Notion Workspace',
       notionConnectHintDesc:
-        'View, read, and edit your Notion pages directly inside Catat.in.',
+        'View, read, and edit your Notion pages seamlessly.',
       notionOpenProfileBtn: 'Setup in Profile',
       notionEmptyPages:
         'No Notion pages shared with your integration yet. In Notion, click ··· → Connect to integration.',
