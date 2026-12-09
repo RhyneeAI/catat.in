@@ -234,11 +234,11 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
         setDocumentData((curr) =>
           curr
             ? {
-              ...curr,
-              blocks: curr.blocks.map((b) =>
-                b.id === block.id ? updated : b
-              ),
-            }
+                ...curr,
+                blocks: curr.blocks.map((b) =>
+                  b.id === block.id ? updated : b
+                ),
+              }
             : curr
         );
       } catch (err: unknown) {
@@ -274,10 +274,10 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
         setDocumentData((curr) =>
           curr
             ? {
-              ...curr,
-              title: updatedTitle,
-              lastEditedTime: new Date().toISOString(),
-            }
+                ...curr,
+                title: updatedTitle,
+                lastEditedTime: new Date().toISOString(),
+              }
             : curr
         );
         setEditingTitleVisible(false);
@@ -318,11 +318,11 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
         setDocumentData((curr) =>
           curr
             ? {
-              ...curr,
-              blocks: curr.blocks.map((b) =>
-                b.id === editingBlock.id ? updated : b
-              ),
-            }
+                ...curr,
+                blocks: curr.blocks.map((b) =>
+                  b.id === editingBlock.id ? updated : b
+                ),
+              }
             : curr
         );
         setEditingBlock(null);
@@ -352,9 +352,9 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
         setDocumentData((curr) =>
           curr
             ? {
-              ...curr,
-              blocks: curr.blocks.filter((b) => b.id !== targetId),
-            }
+                ...curr,
+                blocks: curr.blocks.filter((b) => b.id !== targetId),
+              }
             : curr
         );
         setEditingBlock(null);
@@ -388,10 +388,10 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
         setDocumentData((curr) =>
           curr
             ? {
-              ...curr,
-              blocks: [...curr.blocks, ...created],
-              lastEditedTime: new Date().toISOString(),
-            }
+                ...curr,
+                blocks: [...curr.blocks, ...created],
+                lastEditedTime: new Date().toISOString(),
+              }
             : curr
         );
         setAppendDraft('');
@@ -437,21 +437,21 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
                 fontFamily: seg.bold
                   ? FONT_FAMILIES.bold
                   : seg.italic
-                    ? FONT_FAMILIES.italic
-                    : seg.code
-                      ? Platform.select({
-                        ios: 'Menlo',
-                        android: 'monospace',
-                        default: 'monospace',
-                      })
-                      : undefined,
+                  ? FONT_FAMILIES.italic
+                  : seg.code
+                  ? Platform.select({
+                      ios: 'Menlo',
+                      android: 'monospace',
+                      default: 'monospace',
+                    })
+                  : undefined,
                 fontStyle: seg.italic ? 'italic' : 'normal',
                 textDecorationLine:
                   decorationParts.length > 0
                     ? (decorationParts.join(' ') as
-                      | 'underline'
-                      | 'line-through'
-                      | 'underline line-through')
+                        | 'underline'
+                        | 'line-through'
+                        | 'underline line-through')
                     : 'none',
                 backgroundColor: seg.code
                   ? theme.colors.surfaceMuted
@@ -489,8 +489,8 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
         block.type === 'heading_1'
           ? styles.h1Text
           : block.type === 'heading_2'
-            ? styles.h2Text
-            : styles.h3Text;
+          ? styles.h2Text
+          : styles.h3Text;
       return (
         <View key={block.id} style={styles.blockWrap}>
           {renderRichText(
@@ -498,10 +498,10 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
             headingStyle,
             theme.colors.textPrimary
           ) ?? (
-              <Text style={[headingStyle, { color: theme.colors.textPrimary }]}>
-                {block.plainText}
-              </Text>
-            )}
+            <Text style={[headingStyle, { color: theme.colors.textPrimary }]}>
+              {block.plainText}
+            </Text>
+          )}
         </View>
       );
     }
@@ -542,20 +542,20 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
                 ? theme.colors.textMuted
                 : theme.colors.textPrimary
             ) ?? (
-                <Text
-                  style={[
-                    styles.bodyText,
-                    {
-                      color: block.checked
-                        ? theme.colors.textMuted
-                        : theme.colors.textPrimary,
-                      textDecorationLine: block.checked ? 'line-through' : 'none',
-                    },
-                  ]}
-                >
-                  {block.plainText}
-                </Text>
-              )}
+              <Text
+                style={[
+                  styles.bodyText,
+                  {
+                    color: block.checked
+                      ? theme.colors.textMuted
+                      : theme.colors.textPrimary,
+                    textDecorationLine: block.checked ? 'line-through' : 'none',
+                  },
+                ]}
+              >
+                {block.plainText}
+              </Text>
+            )}
           </Pressable>
         </View>
       );

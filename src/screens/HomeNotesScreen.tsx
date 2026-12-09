@@ -410,8 +410,8 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                 summary.checklistItems.length > 0
                   ? 'check-square'
                   : summary.firstImage
-                    ? 'image'
-                    : 'file-text'
+                  ? 'image'
+                  : 'file-text'
               }
               size={13}
               color={theme.colors.textMuted}
@@ -631,10 +631,10 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                     {isSyncing
                       ? t.home.statusSyncing
                       : netStatus === 'checking'
-                        ? t.home.statusChecking
-                        : netStatus === 'online'
-                          ? t.home.synced
-                          : t.home.statusOffline}
+                      ? t.home.statusChecking
+                      : netStatus === 'online'
+                      ? t.home.synced
+                      : t.home.statusOffline}
                     {pendingSyncCount > 0 ? ` (${pendingSyncCount})` : ''}
                   </Text>
                 </ScalePressable>

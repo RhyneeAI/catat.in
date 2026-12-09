@@ -422,58 +422,58 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
 
   const handlePickAndUploadImage = async () => {
     await singleFlight.run('upload-image', async () => {
-      setUploadError(null);
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permission.granted) {
-        setUploadError('Izin galeri diperlukan untuk mengunggah gambar.');
-        return;
-      }
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        quality: 0.85,
-        base64: true,
-      });
-      if (result.canceled || !result.assets?.[0]) {
-        return;
-      }
-      const asset = result.assets[0];
-      const ext = asset.mimeType?.split('/')[1] || 'jpg';
-      const fileName = asset.fileName || `Attachment_${Date.now()}.${ext}`;
+    setUploadError(null);
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      setUploadError('Izin galeri diperlukan untuk mengunggah gambar.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.85,
+      base64: true,
+    });
+    if (result.canceled || !result.assets?.[0]) {
+      return;
+    }
+    const asset = result.assets[0];
+    const ext = asset.mimeType?.split('/')[1] || 'jpg';
+    const fileName = asset.fileName || `Attachment_${Date.now()}.${ext}`;
 
-      try {
-        setSaveStatus('saving');
-        let fileBody: Uint8Array | ArrayBuffer;
-        if (asset.base64) {
-          fileBody = decodeBase64ToUint8Array(asset.base64);
-        } else {
-          const response = await fetch(asset.uri);
-          fileBody = await response.arrayBuffer();
-        }
-
-        const uploaded = await uploadNoteImageAttachment(
-          userId,
-          note.id,
-          fileName,
-          fileBody,
-          asset.mimeType || 'image/jpeg'
-        );
-        const imgBlock: NoteBlock = {
-          id: `img-${Date.now()}`,
-          type: 'image',
-          label: 'Lampiran Gambar',
-          url: uploaded.publicUrl,
-          filename: uploaded.filename,
-          storagePath: uploaded.storagePath,
-        };
-        pushBlocksWithHistory(addBlockToNote(blocks, imgBlock));
-      } catch (err: unknown) {
-        setUploadError(
-          err instanceof Error
-            ? `Gagal upload gambar ke cloud: ${err.message}`
-            : 'Gagal mengunggah gambar ke Supabase Storage.'
-        );
-        setSaveStatus('saved');
+    try {
+      setSaveStatus('saving');
+      let fileBody: Uint8Array | ArrayBuffer;
+      if (asset.base64) {
+        fileBody = decodeBase64ToUint8Array(asset.base64);
+      } else {
+        const response = await fetch(asset.uri);
+        fileBody = await response.arrayBuffer();
       }
+
+      const uploaded = await uploadNoteImageAttachment(
+        userId,
+        note.id,
+        fileName,
+        fileBody,
+        asset.mimeType || 'image/jpeg'
+      );
+      const imgBlock: NoteBlock = {
+        id: `img-${Date.now()}`,
+        type: 'image',
+        label: 'Lampiran Gambar',
+        url: uploaded.publicUrl,
+        filename: uploaded.filename,
+        storagePath: uploaded.storagePath,
+      };
+      pushBlocksWithHistory(addBlockToNote(blocks, imgBlock));
+    } catch (err: unknown) {
+      setUploadError(
+        err instanceof Error
+          ? `Gagal upload gambar ke cloud: ${err.message}`
+          : 'Gagal mengunggah gambar ke Supabase Storage.'
+      );
+      setSaveStatus('saved');
+    }
     });
   };
 
@@ -1179,45 +1179,45 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
               disabled={uploadingNotion || singleFlight.isPending('upload-notion')}
               onPress={async () => {
                 await singleFlight.run('upload-notion', async () => {
-                  if (!isOnline || forcedOffline) {
-                    setNotionUploadNotice({
-                      text: t.editor.uploadNotionOffline,
-                      isError: true,
-                    });
-                    return;
-                  }
-                  setUploadingNotion(true);
-                  setNotionUploadNotice(null);
-                  try {
-                    const snapshotNote: Note = {
-                      ...noteRef.current,
-                      title: draftRef.current.title,
-                      content: draftRef.current.blocks,
-                      labels: draftRef.current.labels,
-                      category_id: draftRef.current.categoryId,
-                      is_pinned: draftRef.current.isPinned,
-                      color_tint: draftRef.current.colorTint,
-                      word_count: calculateWordCount(
-                        draftRef.current.title,
-                        draftRef.current.blocks
-                      ),
-                    };
-                    const uploaded = await onUploadToNotion(snapshotNote);
-                    setNotionUploadNotice({
-                      text: `${t.editor.uploadNotionSuccess} ${uploaded.targetTitle}`,
-                      isError: false,
-                    });
-                  } catch (err: unknown) {
-                    setNotionUploadNotice({
-                      text:
-                        err instanceof Error
-                          ? err.message
-                          : 'Failed to upload note to Notion.',
-                      isError: true,
-                    });
-                  } finally {
-                    setUploadingNotion(false);
-                  }
+                if (!isOnline || forcedOffline) {
+                  setNotionUploadNotice({
+                    text: t.editor.uploadNotionOffline,
+                    isError: true,
+                  });
+                  return;
+                }
+                setUploadingNotion(true);
+                setNotionUploadNotice(null);
+                try {
+                  const snapshotNote: Note = {
+                    ...noteRef.current,
+                    title: draftRef.current.title,
+                    content: draftRef.current.blocks,
+                    labels: draftRef.current.labels,
+                    category_id: draftRef.current.categoryId,
+                    is_pinned: draftRef.current.isPinned,
+                    color_tint: draftRef.current.colorTint,
+                    word_count: calculateWordCount(
+                      draftRef.current.title,
+                      draftRef.current.blocks
+                    ),
+                  };
+                  const uploaded = await onUploadToNotion(snapshotNote);
+                  setNotionUploadNotice({
+                    text: `${t.editor.uploadNotionSuccess} ${uploaded.targetTitle}`,
+                    isError: false,
+                  });
+                } catch (err: unknown) {
+                  setNotionUploadNotice({
+                    text:
+                      err instanceof Error
+                        ? err.message
+                        : 'Failed to upload note to Notion.',
+                    isError: true,
+                  });
+                } finally {
+                  setUploadingNotion(false);
+                }
                 });
               }}
               style={[
