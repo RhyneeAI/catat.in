@@ -176,11 +176,11 @@ export function evaluateDeviceSlotRegistration(
     const updated = existingDevices.map((d) =>
       d.deviceId === currentDevice.deviceId
         ? {
-          ...d,
-          deviceName: currentDevice.deviceName,
-          platform: currentDevice.platform,
-          lastActiveAt: currentDevice.lastActiveAt,
-        }
+            ...d,
+            deviceName: currentDevice.deviceName,
+            platform: currentDevice.platform,
+            lastActiveAt: currentDevice.lastActiveAt,
+          }
         : d
     );
     return {

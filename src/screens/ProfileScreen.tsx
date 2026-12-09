@@ -372,7 +372,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             >
               {
                 t.profile.greetingMessages[
-                greetingIndex % t.profile.greetingMessages.length
+                  greetingIndex % t.profile.greetingMessages.length
                 ]
               }
             </Text>

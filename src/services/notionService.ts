@@ -330,8 +330,8 @@ export function parseNotionBlock(rawBlock: Record<string, unknown>): NotionRende
     const label = rawType === 'child_page' && typeof payload.title === 'string'
       ? payload.title
       : rawType === 'child_database' && typeof payload.title === 'string'
-        ? payload.title
-        : `[${rawType}]`;
+      ? payload.title
+      : `[${rawType}]`;
     return {
       id,
       type: 'unsupported',
@@ -450,10 +450,10 @@ export function convertNotionBlocksToNoteBlocks(
         content: blk.plainText || blk.url || '',
         format: firstSeg
           ? {
-            bold: firstSeg.bold,
-            italic: firstSeg.italic,
-            underline: firstSeg.underline,
-          }
+              bold: firstSeg.bold,
+              italic: firstSeg.italic,
+              underline: firstSeg.underline,
+            }
           : undefined,
       });
     }
@@ -926,26 +926,26 @@ export async function refreshNotionTargets(
   const updatedAccounts: NotionAccountConnection[] =
     existingAccounts.length > 0
       ? existingAccounts.map((a) =>
-        a.accountId === targetAccountId
-          ? {
-            ...a,
+          a.accountId === targetAccountId
+            ? {
+                ...a,
+                targets,
+                selectedTargetId: fallback ? fallback.id : null,
+                selectedTargetTitle: fallback ? fallback.title : null,
+              }
+            : a
+        )
+      : [
+          {
+            accountId: targetAccountId || 'default',
+            workspaceName,
+            botName: existing.botName || 'CATAT.IN Integration',
             targets,
             selectedTargetId: fallback ? fallback.id : null,
             selectedTargetTitle: fallback ? fallback.title : null,
-          }
-          : a
-      )
-      : [
-        {
-          accountId: targetAccountId || 'default',
-          workspaceName,
-          botName: existing.botName || 'CATAT.IN Integration',
-          targets,
-          selectedTargetId: fallback ? fallback.id : null,
-          selectedTargetTitle: fallback ? fallback.title : null,
-          connectedAt: existing.connectedAt || new Date().toISOString(),
-        },
-      ];
+            connectedAt: existing.connectedAt || new Date().toISOString(),
+          },
+        ];
 
   const nextState = buildStateFromAccounts(
     updatedAccounts,
@@ -1241,8 +1241,8 @@ export async function fetchNotionPageDocument(
 
   const rawBlocks: Record<string, unknown>[] = Array.isArray(res.results)
     ? res.results.filter((item): item is Record<string, unknown> =>
-      Boolean(item && typeof item === 'object')
-    )
+        Boolean(item && typeof item === 'object')
+      )
     : [];
 
   const blocks = rawBlocks.map(parseNotionBlock);
@@ -1303,8 +1303,8 @@ export async function fetchMoreNotionPageBlocks(
 
   const rawBlocks: Record<string, unknown>[] = Array.isArray(res.results)
     ? res.results.filter((item): item is Record<string, unknown> =>
-      Boolean(item && typeof item === 'object')
-    )
+        Boolean(item && typeof item === 'object')
+      )
     : [];
   const nextBlocks = rawBlocks.map(parseNotionBlock);
   await enrichShallowChildren(nextBlocks, token, options, 3);
@@ -1357,10 +1357,10 @@ export function toNotionRichText(
   const annotations =
     format && (format.bold || format.italic || format.underline)
       ? {
-        bold: Boolean(format.bold),
-        italic: Boolean(format.italic),
-        underline: Boolean(format.underline),
-      }
+          bold: Boolean(format.bold),
+          italic: Boolean(format.italic),
+          underline: Boolean(format.underline),
+        }
       : undefined;
 
   const chunks: Record<string, unknown>[] = [];
@@ -1833,16 +1833,16 @@ export async function updateNotionBlockText(
   const bodyPayload: Record<string, unknown> =
     block.type === 'to_do'
       ? {
-        to_do: {
-          rich_text: toNotionRichText(newText),
-          checked: Boolean(block.checked),
-        },
-      }
+          to_do: {
+            rich_text: toNotionRichText(newText),
+            checked: Boolean(block.checked),
+          },
+        }
       : {
-        [block.type]: {
-          rich_text: toNotionRichText(newText),
-        },
-      };
+          [block.type]: {
+            rich_text: toNotionRichText(newText),
+          },
+        };
 
   const res = await notionApiRequest<Record<string, unknown>>(
     `/blocks/${block.id}`,
@@ -1856,10 +1856,10 @@ export async function updateNotionBlockText(
     typeof res.type === 'string'
       ? parseNotionBlock(res)
       : {
-        ...block,
-        plainText: newText,
-        richText: newText ? [{ text: newText }] : [],
-      };
+          ...block,
+          plainText: newText,
+          richText: newText ? [{ text: newText }] : [],
+        };
 
   await updateCachedDocState(userId, pageId, metaStorage, (doc) => ({
     ...doc,
@@ -1895,12 +1895,12 @@ export async function appendNotionBlock(
   const childPayload: Record<string, unknown> =
     blockType === 'to_do'
       ? {
-        object: 'block',
-        type: 'to_do',
-        to_do: { rich_text: toNotionRichText(text), checked: false },
-      }
+          object: 'block',
+          type: 'to_do',
+          to_do: { rich_text: toNotionRichText(text), checked: false },
+        }
       : blockType === 'callout'
-        ? {
+      ? {
           object: 'block',
           type: 'callout',
           callout: {
@@ -1908,7 +1908,7 @@ export async function appendNotionBlock(
             rich_text: toNotionRichText(text),
           },
         }
-        : {
+      : {
           object: 'block',
           type: blockType,
           [blockType]: { rich_text: toNotionRichText(text) },
@@ -1924,10 +1924,10 @@ export async function appendNotionBlock(
 
   const createdBlocks = Array.isArray(res.results)
     ? res.results
-      .filter((r): r is Record<string, unknown> =>
-        Boolean(r && typeof r === 'object')
-      )
-      .map(parseNotionBlock)
+        .filter((r): r is Record<string, unknown> =>
+          Boolean(r && typeof r === 'object')
+        )
+        .map(parseNotionBlock)
     : [];
 
   if (createdBlocks.length > 0) {
