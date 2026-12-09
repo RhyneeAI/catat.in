@@ -17,6 +17,7 @@ import { Feather, FontAwesome5 } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { DismissibleModalBackdrop } from '../components/DismissibleModalBackdrop';
+import { GoogleLogo } from '../components/GoogleLogo';
 import { NotionLogo } from '../components/NotionLogo';
 import { ScalePressable } from '../components/ScalePressable';
 import { useLanguage } from '../context/LanguageContext';
@@ -948,16 +949,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           ]}
         >
           <View style={styles.googleRow}>
-            <View
-              style={[
-                styles.googleIconBox,
-                {
-                  backgroundColor: theme.colors.surfaceMuted,
-                  borderColor: theme.colors.border,
-                },
-              ]}
-            >
-              <Text style={styles.googleLetter}>G</Text>
+            <View style={{ marginRight: 10 }}>
+              <GoogleLogo size={36} withBadge />
             </View>
             <View style={{ flex: 1, marginRight: 10 }}>
               <Text

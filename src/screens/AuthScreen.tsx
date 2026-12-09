@@ -14,6 +14,7 @@ import {
 import { Feather, FontAwesome5 } from '@expo/vector-icons';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { DismissibleModalBackdrop } from '../components/DismissibleModalBackdrop';
+import { GoogleLogo } from '../components/GoogleLogo';
 import { ScalePressable } from '../components/ScalePressable';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
@@ -34,7 +35,7 @@ interface AuthScreenProps {
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
-  const { theme } = useTheme();
+  const { theme, mode } = useTheme();
   const { language, setLanguage, t } = useLanguage();
   const [tab, setTab] = useState<AuthTabMode>('login');
   const [fullName, setFullName] = useState('');
@@ -547,19 +548,26 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
           <View style={[styles.dividerLine, { backgroundColor: theme.colors.border }]} />
         </View>
 
-        {/* Continue with Google */}
+        {/* Continue with Google (Official Light / Dark Branding Spec) */}
         <ScalePressable
           onPress={handleGoogleLogin}
           style={[
             styles.googleButton,
             {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
+              backgroundColor: mode === 'dark' ? '#131314' : '#FFFFFF',
+              borderColor: mode === 'dark' ? '#8E918F' : '#747775',
             },
           ]}
         >
-          <Text style={styles.googleLogo}>G</Text>
-          <Text style={[styles.googleButtonText, { color: theme.colors.textPrimary }]}>
+          <View style={styles.googleLogoWrap}>
+            <GoogleLogo size={18} />
+          </View>
+          <Text
+            style={[
+              styles.googleButtonText,
+              { color: mode === 'dark' ? '#E3E3E3' : '#1F1F1F' },
+            ]}
+          >
             {t.auth.continueWithGoogle}
           </Text>
         </ScalePressable>
@@ -935,11 +943,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 16,
   },
-  googleLogo: {
-    fontSize: 16,
-    fontFamily: FONT_FAMILIES.extrabold,
-    color: '#EA4335',
-    marginRight: 8,
+  googleLogoWrap: {
+    marginRight: 10,
   },
   googleButtonText: {
     fontSize: 13,

@@ -529,7 +529,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
             <Text
               style={[styles.topBarTitle, { color: theme.colors.textPrimary }]}
             >
-              {t.home.headerTitlePrefix}{' '}
+              {t.home.headerTitlePrefix}
               <Text style={{ color: theme.colors.primary }}>
                 {t.home.headerTitleSuffix}
               </Text>

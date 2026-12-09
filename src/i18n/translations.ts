@@ -293,8 +293,8 @@ export const translations: Record<AppLanguage, Translations> = {
       processing: 'Memproses...',
     },
     home: {
-      headerTitlePrefix: 'CATATAN',
-      headerTitleSuffix: 'SAYA',
+      headerTitlePrefix: 'CATAT.',
+      headerTitleSuffix: 'IN',
       searchPlaceholder: 'Cari catatan, checklist, label...',
       grid: 'Grid',
       list: 'List',
@@ -548,8 +548,8 @@ export const translations: Record<AppLanguage, Translations> = {
       processing: 'Processing...',
     },
     home: {
-      headerTitlePrefix: 'HOME',
-      headerTitleSuffix: 'NOTES',
+      headerTitlePrefix: 'CATAT.',
+      headerTitleSuffix: 'IN',
       searchPlaceholder: 'Search notes, checklists, labels...',
       grid: 'Grid',
       list: 'List',
