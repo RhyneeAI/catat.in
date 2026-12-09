@@ -237,16 +237,16 @@ export const ConnectedServicesScreen: React.FC<ConnectedServicesScreenProps> = (
       ? notionState.accounts
       : notionState.connected && notionState.workspaceName
         ? [
-            {
-              accountId: notionState.activeAccountId || 'default',
-              workspaceName: notionState.workspaceName,
-              botName: notionState.botName || 'CATAT.IN Integration',
-              selectedTargetId: notionState.selectedTargetId,
-              selectedTargetTitle: notionState.selectedTargetTitle,
-              targets: notionState.targets,
-              connectedAt: notionState.connectedAt || new Date().toISOString(),
-            },
-          ]
+          {
+            accountId: notionState.activeAccountId || 'default',
+            workspaceName: notionState.workspaceName,
+            botName: notionState.botName || 'CATAT.IN Integration',
+            selectedTargetId: notionState.selectedTargetId,
+            selectedTargetTitle: notionState.selectedTargetTitle,
+            targets: notionState.targets,
+            connectedAt: notionState.connectedAt || new Date().toISOString(),
+          },
+        ]
         : [];
   const canAddMoreNotionAccounts =
     connectedNotionAccounts.length < MAX_NOTION_ACCOUNTS;
@@ -617,7 +617,7 @@ export const ConnectedServicesScreen: React.FC<ConnectedServicesScreenProps> = (
           ) : null}
 
           {connectedNotionAccounts.length === 0 ||
-          (canAddMoreNotionAccounts && showAddNotionForm) ? (
+            (canAddMoreNotionAccounts && showAddNotionForm) ? (
             <View style={styles.notionSetupBox}>
               <View
                 style={[

@@ -147,8 +147,8 @@ export const NotionHubScreen: React.FC<NotionHubScreenProps> = ({
               >
                 {notionConnection.accounts && notionConnection.accounts.length > 1
                   ? notionConnection.accounts
-                      .map((acct) => acct.workspaceName)
-                      .join(' · ')
+                    .map((acct) => acct.workspaceName)
+                    .join(' · ')
                   : notionConnection.workspaceName}
               </Text>
             ) : null}
@@ -387,10 +387,10 @@ export const NotionHubScreen: React.FC<NotionHubScreenProps> = ({
                     >
                       {page.lastEditedTime
                         ? formatRelativeTime(
-                            page.lastEditedTime,
-                            new Date(),
-                            language
-                          )
+                          page.lastEditedTime,
+                          new Date(),
+                          language
+                        )
                         : notionConnection.workspaceName || 'Notion'}
                     </Text>
                     <Feather
