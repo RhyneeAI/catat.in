@@ -76,6 +76,10 @@ export interface Translations {
     batchSelectedSuffix: string;
     batchDelete: string;
     selectAll: string;
+    statusOnline: string;
+    statusOffline: string;
+    statusChecking: string;
+    statusSyncing: string;
   };
   editor: {
     title: string;
@@ -189,6 +193,13 @@ export interface Translations {
     notionNoTargets: string;
     notionConnectedSuccess: string;
     notionDisconnectedSuccess: string;
+    networkSectionTitle: string;
+    networkSectionDesc: string;
+    offlineModeToggle: string;
+    offlinePendingLabel: string;
+    allSyncedLabel: string;
+    syncNowBtn: string;
+    lastSyncedLabel: string;
   };
 }
 
@@ -269,6 +280,10 @@ export const translations: Record<AppLanguage, Translations> = {
       batchSelectedSuffix: 'dipilih',
       batchDelete: 'Hapus',
       selectAll: 'Pilih Semua',
+      statusOnline: 'Online',
+      statusOffline: 'Offline',
+      statusChecking: 'Cek...',
+      statusSyncing: 'Sinkron...',
     },
     editor: {
       title: 'Editor Catatan',
@@ -390,6 +405,13 @@ export const translations: Record<AppLanguage, Translations> = {
         'Belum ada halaman Notion yang dibagikan ke integrasi ini. Bagikan minimal 1 halaman di Notion lalu tekan Muat Ulang.',
       notionConnectedSuccess: 'Workspace Notion berhasil terhubung!',
       notionDisconnectedSuccess: 'Koneksi Notion berhasil diputuskan.',
+      networkSectionTitle: 'Mode Offline & Sinkronisasi',
+      networkSectionDesc: 'Deteksi koneksi aktif ke server & antrean offline',
+      offlineModeToggle: 'Paksa Mode Offline',
+      offlinePendingLabel: 'perubahan menunggu sinkronisasi',
+      allSyncedLabel: 'Semua catatan sudah tersinkron ke cloud',
+      syncNowBtn: 'Cek & Sinkronkan',
+      lastSyncedLabel: 'Terakhir sinkron:',
     },
   },
   en: {
@@ -468,6 +490,10 @@ export const translations: Record<AppLanguage, Translations> = {
       batchSelectedSuffix: 'selected',
       batchDelete: 'Delete',
       selectAll: 'Select All',
+      statusOnline: 'Online',
+      statusOffline: 'Offline',
+      statusChecking: 'Checking...',
+      statusSyncing: 'Syncing...',
     },
     editor: {
       title: 'Note Editor',
@@ -589,6 +615,13 @@ export const translations: Record<AppLanguage, Translations> = {
         'No Notion pages shared with this integration yet. Share at least 1 page in Notion and tap Refresh.',
       notionConnectedSuccess: 'Notion workspace connected!',
       notionDisconnectedSuccess: 'Notion connection disconnected.',
+      networkSectionTitle: 'Offline Mode & Sync',
+      networkSectionDesc: 'Strict server reachability probe & offline outbox queue',
+      offlineModeToggle: 'Force Offline Mode',
+      offlinePendingLabel: 'changes waiting to sync',
+      allSyncedLabel: 'All notes are synced to cloud',
+      syncNowBtn: 'Verify & Sync Now',
+      lastSyncedLabel: 'Last synced:',
     },
   },
 };

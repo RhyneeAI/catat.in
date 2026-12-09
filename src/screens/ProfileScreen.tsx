@@ -18,6 +18,7 @@ import * as ImagePicker from 'expo-image-picker';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { ScalePressable } from '../components/ScalePressable';
 import { useLanguage } from '../context/LanguageContext';
+import { useNetwork } from '../context/NetworkContext';
 import { useTheme } from '../context/ThemeContext';
 import {
   fetchCurrentAuthStatus,
@@ -57,6 +58,7 @@ interface ProfileScreenProps {
   categories: Category[];
   onBack: () => void;
   onProfileUpdated: (updated: UserProfile) => void;
+  onSyncNow?: () => Promise<void>;
   onLogout: () => Promise<void>;
 }
 
@@ -67,10 +69,21 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   categories,
   onBack,
   onProfileUpdated,
+  onSyncNow,
   onLogout,
 }) => {
   const { theme, mode, toggleTheme } = useTheme();
   const { language, setLanguage, t } = useLanguage();
+  const {
+    status: networkStatus,
+    forcedOffline,
+    pendingSyncCount,
+    isSyncing,
+    lastSyncedAt,
+    lastLatencyMs,
+    setForcedOffline,
+    checkNow,
+  } = useNetwork();
   const [fullName, setFullName] = useState(
     clampUsername(profile.full_name || '')
   );
@@ -565,7 +578,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <Text
                 style={[styles.profileName, { color: theme.colors.textPrimary }]}
               >
-                {fullName || 'Pengguna CATAT.IN'}
+                {fullName || 'CATAT.IN'}
               </Text>
               <ScalePressable
                 onPress={() => setIsEditingName(true)}
@@ -961,7 +974,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   color: theme.colors.textMuted,
                 }}
               >
-                {t.profile.googleSectionDesc}
               </Text>
             </View>
             {loadingGoogleStatus ? (
@@ -1090,7 +1102,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   color: theme.colors.textMuted,
                 }}
               >
-                {t.profile.notionSectionDesc}
               </Text>
             </View>
             <View
@@ -1570,6 +1581,175 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               {passwordNotice.text}
             </Text>
           ) : null}
+        </Animated.View>
+
+        {/* Strict Offline / Online Sync Mode Card */}
+        <Animated.View
+          entering={FadeInDown.delay(108).duration(260)}
+          style={[
+            styles.sectionCard,
+            {
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+            },
+          ]}
+        >
+          <View style={styles.accountSectionHeader}>
+            <View style={{ flex: 1, marginRight: 10 }}>
+              <Text
+                style={[
+                  styles.sectionTitle,
+                  { color: theme.colors.textPrimary, marginBottom: 2 },
+                ]}
+              >
+                {t.profile.networkSectionTitle}
+              </Text>
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontFamily: FONT_FAMILIES.regular,
+                  color: theme.colors.textMuted,
+                }}
+              >
+                {t.profile.networkSectionDesc}
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.googleStatusBadge,
+                {
+                  backgroundColor:
+                    networkStatus === 'online'
+                      ? mode === 'dark'
+                        ? 'rgba(34, 197, 94, 0.18)'
+                        : '#DCFCE7'
+                      : '#FEF3C7',
+                  borderColor:
+                    networkStatus === 'online' ? '#22C55E' : '#F59E0B',
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.googleStatusDot,
+                  {
+                    backgroundColor:
+                      networkStatus === 'online' ? '#16A34A' : '#D97706',
+                  },
+                ]}
+              />
+              <Text
+                style={[
+                  styles.googleStatusText,
+                  {
+                    color:
+                      networkStatus === 'online'
+                        ? mode === 'dark'
+                          ? '#86EFAC'
+                          : '#15803D'
+                        : '#92400E',
+                  },
+                ]}
+              >
+                {networkStatus === 'checking'
+                  ? t.home.statusChecking
+                  : networkStatus === 'online'
+                  ? `${t.home.statusOnline}${
+                      lastLatencyMs !== null ? ` · ${lastLatencyMs}ms` : ''
+                    }`
+                  : t.home.statusOffline}
+              </Text>
+            </View>
+          </View>
+
+          <View style={[styles.preferenceRow, { marginTop: 6, marginBottom: 10 }]}>
+            <Text
+              style={{
+                fontSize: 13,
+                fontFamily: FONT_FAMILIES.semibold,
+                color: theme.colors.textPrimary,
+              }}
+            >
+              {t.profile.offlineModeToggle}
+            </Text>
+            <Switch
+              value={forcedOffline}
+              onValueChange={(val) => void setForcedOffline(val)}
+              trackColor={{
+                false: theme.colors.chipBackground,
+                true: '#F59E0B',
+              }}
+            />
+          </View>
+
+          <Text
+            style={{
+              fontSize: 12,
+              fontFamily: FONT_FAMILIES.medium,
+              color:
+                pendingSyncCount > 0
+                  ? '#D97706'
+                  : theme.colors.textSecondary,
+              marginBottom: lastSyncedAt ? 4 : 10,
+            }}
+          >
+            {pendingSyncCount > 0
+              ? `${pendingSyncCount} ${t.profile.offlinePendingLabel}`
+              : t.profile.allSyncedLabel}
+          </Text>
+
+          {lastSyncedAt ? (
+            <Text
+              style={{
+                fontSize: 11,
+                fontFamily: FONT_FAMILIES.regular,
+                color: theme.colors.textMuted,
+                marginBottom: 10,
+              }}
+            >
+              {t.profile.lastSyncedLabel}{' '}
+              {new Date(lastSyncedAt).toLocaleTimeString()}
+            </Text>
+          ) : null}
+
+          <ScalePressable
+            onPress={async () => {
+              const online = await checkNow(true);
+              if (online && onSyncNow) {
+                await onSyncNow();
+              }
+            }}
+            style={[
+              styles.connectGoogleBtn,
+              {
+                marginTop: 2,
+                borderColor: theme.colors.border,
+                backgroundColor: theme.colors.surfaceMuted,
+                opacity: isSyncing || networkStatus === 'checking' ? 0.7 : 1,
+              },
+            ]}
+          >
+            {isSyncing || networkStatus === 'checking' ? (
+              <ActivityIndicator size="small" color={theme.colors.primary} />
+            ) : (
+              <>
+                <Feather
+                  name="refresh-cw"
+                  size={13}
+                  color={theme.colors.primaryDeep}
+                  style={{ marginRight: 6 }}
+                />
+                <Text
+                  style={[
+                    styles.connectGoogleText,
+                    { color: theme.colors.primaryDeep },
+                  ]}
+                >
+                  {t.profile.syncNowBtn}
+                </Text>
+              </>
+            )}
+          </ScalePressable>
         </Animated.View>
 
         {/* Language Preference Card (EN / ID) */}

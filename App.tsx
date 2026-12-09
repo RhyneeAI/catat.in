@@ -1,5 +1,5 @@
 import 'react-native-url-polyfill/auto';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
@@ -31,6 +31,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { LanguageProvider, useLanguage } from './src/context/LanguageContext';
+import { NetworkProvider, useNetwork } from './src/context/NetworkContext';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import {
   NavRoute,
@@ -67,6 +68,17 @@ import {
   savePersistedNoteOrder,
   togglePinNote,
 } from './src/services/notesService';
+import { isLikelyNetworkError } from './src/services/networkService';
+import {
+  NewOfflineSyncOperation,
+  enqueueSyncOperation,
+  flushSyncQueue,
+  generateOfflineNoteId,
+  loadOfflineSnapshot,
+  loadSyncQueue,
+  mergeNotesWithPendingQueue,
+  saveOfflineSnapshot,
+} from './src/services/offlineSyncService';
 import { getInitials } from './src/services/profileService';
 import { supabase } from './src/services/supabaseClient';
 import { FONT_FAMILIES } from './src/theme/theme';
@@ -81,6 +93,16 @@ try {
 const MainShell: React.FC = () => {
   const { theme, mode } = useTheme();
   const { language, t } = useLanguage();
+  const {
+    isOnline,
+    forcedOffline,
+    pendingSyncCount,
+    isSyncing,
+    reportNetworkFailure,
+    setPendingSyncCount,
+    setIsSyncing,
+    setLastSyncedAt,
+  } = useNetwork();
   const [userId, setUserId] = useState<string | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [activeNotes, setActiveNotes] = useState<Note[]>([]);
@@ -94,6 +116,19 @@ const MainShell: React.FC = () => {
   const [recoveryConfirm, setRecoveryConfirm] = useState('');
   const [recoverySaving, setRecoverySaving] = useState(false);
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
+
+  const isOnlineRef = useRef(isOnline);
+  isOnlineRef.current = isOnline;
+  const forcedOfflineRef = useRef(forcedOffline);
+  forcedOfflineRef.current = forcedOffline;
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
+  const activeNotesRef = useRef(activeNotes);
+  activeNotesRef.current = activeNotes;
+  const trashNotesRef = useRef(trashNotes);
+  trashNotesRef.current = trashNotes;
+  const categoriesRef = useRef(categories);
+  categoriesRef.current = categories;
 
   const push = useCallback((nextRoute: NavRoute) => {
     setNavStack((prev) => pushRoute(prev, nextRoute));
@@ -119,33 +154,171 @@ const MainShell: React.FC = () => {
     return () => sub.remove();
   }, [navStack.length, pop]);
 
+  const persistLocalSnapshot = useCallback(
+    async (
+      uid: string,
+      overrides?: {
+        profile?: UserProfile | null;
+        activeNotes?: Note[];
+        trashNotes?: Note[];
+        categories?: Category[];
+      }
+    ) => {
+      await saveOfflineSnapshot(uid, {
+        profile:
+          overrides?.profile !== undefined
+            ? overrides.profile
+            : profileRef.current,
+        activeNotes: overrides?.activeNotes ?? activeNotesRef.current,
+        trashNotes: overrides?.trashNotes ?? trashNotesRef.current,
+        categories: overrides?.categories ?? categoriesRef.current,
+        cachedAt: new Date().toISOString(),
+      });
+    },
+    []
+  );
+
+  const enqueueOfflineChange = useCallback(
+    async (uid: string, op: NewOfflineSyncOperation) => {
+      const nextQueue = await enqueueSyncOperation(uid, op);
+      setPendingSyncCount(nextQueue.length);
+    },
+    [setPendingSyncCount]
+  );
+
   const refreshData = useCallback(
     async (uid: string, email?: string, showSkeleton = false) => {
       if (showSkeleton) {
         setIsLoadingData(true);
       }
       try {
-        const [prof, cats, notes, trash, orderIds] = await Promise.all([
+        const [cached, pendingQueue, orderIds] = await Promise.all([
+          loadOfflineSnapshot(uid),
+          loadSyncQueue(uid),
+          loadPersistedNoteOrder(uid),
+        ]);
+        setPendingSyncCount(pendingQueue.length);
+
+        if (cached) {
+          const mergedCached = mergeNotesWithPendingQueue(
+            cached.activeNotes,
+            cached.trashNotes,
+            pendingQueue
+          );
+          if (cached.profile) {
+            setProfile((prev) => prev ?? cached.profile);
+          }
+          if (cached.categories.length > 0) {
+            setCategories((prev) => (prev.length > 0 ? prev : cached.categories));
+          }
+          setActiveNotes((prev) =>
+            prev.length > 0
+              ? prev
+              : applyCustomNoteOrder(mergedCached.activeNotes, orderIds)
+          );
+          setTrashNotes((prev) =>
+            prev.length > 0 ? prev : mergedCached.trashNotes
+          );
+        }
+
+        if (!isOnlineRef.current || forcedOfflineRef.current) {
+          return;
+        }
+
+        if (pendingQueue.length > 0) {
+          setIsSyncing(true);
+          try {
+            const flushRes = await flushSyncQueue(uid);
+            setPendingSyncCount(flushRes.remainingCount);
+            if (flushRes.abortedByNetwork) {
+              reportNetworkFailure();
+              return;
+            }
+          } finally {
+            setIsSyncing(false);
+          }
+        }
+
+        const [prof, cats, notes, trash, remainingQueue] = await Promise.all([
           fetchUserProfile(uid, email),
           fetchCategories(uid),
           fetchActiveNotes(uid),
           fetchTrashNotes(uid),
-          loadPersistedNoteOrder(uid),
+          loadSyncQueue(uid),
         ]);
+        const merged = mergeNotesWithPendingQueue(notes, trash, remainingQueue);
+        const orderedActive = applyCustomNoteOrder(merged.activeNotes, orderIds);
         setProfile(prof);
         setCategories(cats);
-        setActiveNotes(applyCustomNoteOrder(notes, orderIds));
-        setTrashNotes(trash);
-      } catch {
-        // Handled gracefully if offline
+        setActiveNotes(orderedActive);
+        setTrashNotes(merged.trashNotes);
+        setPendingSyncCount(remainingQueue.length);
+        setLastSyncedAt(new Date().toISOString());
+
+        await saveOfflineSnapshot(uid, {
+          profile: prof,
+          activeNotes: orderedActive,
+          trashNotes: merged.trashNotes,
+          categories: cats,
+          cachedAt: new Date().toISOString(),
+        });
+      } catch (err: unknown) {
+        if (isLikelyNetworkError(err)) {
+          reportNetworkFailure();
+        }
       } finally {
         if (showSkeleton) {
           setIsLoadingData(false);
         }
       }
     },
-    []
+    [reportNetworkFailure, setIsSyncing, setLastSyncedAt, setPendingSyncCount]
   );
+
+  // Automatically flush queued offline mutations once connectivity is verified online
+  useEffect(() => {
+    if (
+      !userId ||
+      !isOnline ||
+      forcedOffline ||
+      pendingSyncCount === 0 ||
+      isSyncing
+    ) {
+      return;
+    }
+    let cancelled = false;
+    const syncPending = async () => {
+      setIsSyncing(true);
+      try {
+        const res = await flushSyncQueue(userId);
+        if (cancelled) return;
+        setPendingSyncCount(res.remainingCount);
+        if (res.abortedByNetwork) {
+          reportNetworkFailure();
+        } else if (res.flushedCount > 0) {
+          await refreshData(userId, profileRef.current?.email);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsSyncing(false);
+        }
+      }
+    };
+    void syncPending();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    userId,
+    isOnline,
+    forcedOffline,
+    pendingSyncCount,
+    isSyncing,
+    refreshData,
+    reportNetworkFailure,
+    setIsSyncing,
+    setPendingSyncCount,
+  ]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -211,16 +384,58 @@ const MainShell: React.FC = () => {
     };
   }, [refreshData]);
 
-  const handleSaveNote = useCallback(async (updated: Note) => {
-    const saved = await saveNote(updated);
-    setActiveNotes((prev) => {
-      const exists = prev.some((n) => n.id === saved.id);
-      if (!exists) return [saved, ...prev];
-      return prev.map((n) =>
-        n.id === saved.id ? { ...saved, category_name: n.category_name } : n
-      );
-    });
-  }, []);
+  const handleSaveNote = useCallback(
+    async (updated: Note) => {
+      const nextLocal: Note = {
+        ...updated,
+        updated_at: new Date().toISOString(),
+      };
+      const applyLocal = (saved: Note) => {
+        setActiveNotes((prev) => {
+          const exists = prev.some((n) => n.id === saved.id);
+          const next = !exists
+            ? [saved, ...prev]
+            : prev.map((n) =>
+                n.id === saved.id
+                  ? { ...saved, category_name: n.category_name }
+                  : n
+              );
+          if (userId) {
+            void persistLocalSnapshot(userId, { activeNotes: next });
+          }
+          return next;
+        });
+      };
+
+      applyLocal(nextLocal);
+
+      if (!isOnlineRef.current || forcedOfflineRef.current) {
+        if (userId) {
+          await enqueueOfflineChange(userId, {
+            type: 'upsert_note',
+            note: nextLocal,
+          });
+        }
+        return;
+      }
+
+      try {
+        const saved = await saveNote(nextLocal);
+        applyLocal(saved);
+      } catch (err: unknown) {
+        if (isLikelyNetworkError(err) && userId) {
+          reportNetworkFailure();
+          await enqueueOfflineChange(userId, {
+            type: 'upsert_note',
+            note: nextLocal,
+          });
+          return;
+        }
+        throw err;
+      }
+    },
+    [enqueueOfflineChange, persistLocalSnapshot, reportNetworkFailure, userId]
+  );
 
   if (!userId) {
     return (
@@ -257,16 +472,55 @@ const MainShell: React.FC = () => {
   const initials = getInitials(profile?.full_name || profile?.email);
 
   const handleCreateNewNote = async () => {
-    const created = await saveNote({
+    const nowIso = new Date().toISOString();
+    const localNote: Note = {
+      id: generateOfflineNoteId(),
       user_id: userId,
+      category_id: null,
       title: formatDefaultNoteTitle(new Date(), language),
       content: [],
       labels: ['Kuliah'],
       color_tint: '#FFFFFF',
       is_pinned: false,
-    });
-    await refreshData(userId, profile?.email);
-    push({ name: 'editor', noteId: created.id });
+      word_count: 0,
+      deleted_at: null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    const nextActive = [localNote, ...activeNotes];
+    setActiveNotes(nextActive);
+    await persistLocalSnapshot(userId, { activeNotes: nextActive });
+
+    if (!isOnlineRef.current || forcedOfflineRef.current) {
+      await enqueueOfflineChange(userId, {
+        type: 'upsert_note',
+        note: localNote,
+      });
+      push({ name: 'editor', noteId: localNote.id });
+      return;
+    }
+
+    try {
+      const created = await saveNote(localNote);
+      const syncedActive = nextActive.map((n) =>
+        n.id === localNote.id ? created : n
+      );
+      setActiveNotes(syncedActive);
+      await persistLocalSnapshot(userId, { activeNotes: syncedActive });
+      push({ name: 'editor', noteId: created.id });
+    } catch (err: unknown) {
+      if (isLikelyNetworkError(err)) {
+        reportNetworkFailure();
+        await enqueueOfflineChange(userId, {
+          type: 'upsert_note',
+          note: localNote,
+        });
+        push({ name: 'editor', noteId: localNote.id });
+        return;
+      }
+      throw err;
+    }
   };
 
   return (
@@ -303,12 +557,72 @@ const MainShell: React.FC = () => {
                 }}
                 onCreateNote={handleCreateNewNote}
                 onTogglePinNote={async (note) => {
-                  await togglePinNote(note.id, !note.is_pinned);
-                  await refreshData(userId, profile?.email);
+                  const nextPinned = !note.is_pinned;
+                  const nextActive = activeNotes.map((n) =>
+                    n.id === note.id ? { ...n, is_pinned: nextPinned } : n
+                  );
+                  setActiveNotes(nextActive);
+                  await persistLocalSnapshot(userId, { activeNotes: nextActive });
+                  if (!isOnlineRef.current || forcedOfflineRef.current) {
+                    await enqueueOfflineChange(userId, {
+                      type: 'toggle_pin',
+                      noteId: note.id,
+                      isPinned: nextPinned,
+                    });
+                    return;
+                  }
+                  try {
+                    await togglePinNote(note.id, nextPinned);
+                    await refreshData(userId, profile?.email);
+                  } catch (err: unknown) {
+                    if (isLikelyNetworkError(err)) {
+                      reportNetworkFailure();
+                      await enqueueOfflineChange(userId, {
+                        type: 'toggle_pin',
+                        noteId: note.id,
+                        isPinned: nextPinned,
+                      });
+                      return;
+                    }
+                    throw err;
+                  }
                 }}
                 onBatchMoveToTrash={async (noteIds) => {
-                  await batchMoveNotesToTrash(noteIds);
-                  await refreshData(userId, profile?.email);
+                  const idSet = new Set(noteIds);
+                  const nowIso = new Date().toISOString();
+                  const moved = activeNotes
+                    .filter((n) => idSet.has(n.id))
+                    .map((n) => ({ ...n, deleted_at: nowIso, is_pinned: false }));
+                  const nextActive = activeNotes.filter((n) => !idSet.has(n.id));
+                  const nextTrash = [...moved, ...trashNotes];
+                  setActiveNotes(nextActive);
+                  setTrashNotes(nextTrash);
+                  await persistLocalSnapshot(userId, {
+                    activeNotes: nextActive,
+                    trashNotes: nextTrash,
+                  });
+
+                  if (!isOnlineRef.current || forcedOfflineRef.current) {
+                    await enqueueOfflineChange(userId, {
+                      type: 'batch_trash',
+                      noteIds,
+                    });
+                    return;
+                  }
+                  try {
+                    await batchMoveNotesToTrash(noteIds);
+                    await refreshData(userId, profile?.email);
+                  } catch (err: unknown) {
+                    if (isLikelyNetworkError(err)) {
+                      reportNetworkFailure();
+                      await enqueueOfflineChange(userId, {
+                        type: 'batch_trash',
+                        noteIds,
+                      });
+                      return;
+                    }
+                    throw err;
+                  }
                 }}
                 onReorderSectionNotes={async (section, reorderedSection) => {
                   const { pinned, others } = filterAndSplitNotes(activeNotes);
@@ -324,8 +638,40 @@ const MainShell: React.FC = () => {
                   );
                 }}
                 onCreateCategory={async (name) => {
-                  await createCategory(userId, name);
-                  await refreshData(userId, profile?.email);
+                  const tempCat: Category = {
+                    id: generateOfflineNoteId(),
+                    user_id: userId,
+                    name: name.trim(),
+                    icon: null,
+                    color: null,
+                    created_at: new Date().toISOString(),
+                  };
+                  const nextCats = [...categories, tempCat];
+                  setCategories(nextCats);
+                  await persistLocalSnapshot(userId, { categories: nextCats });
+                  if (!isOnlineRef.current || forcedOfflineRef.current) {
+                    await enqueueOfflineChange(userId, {
+                      type: 'create_category',
+                      userId,
+                      name,
+                    });
+                    return;
+                  }
+                  try {
+                    await createCategory(userId, name);
+                    await refreshData(userId, profile?.email);
+                  } catch (err: unknown) {
+                    if (isLikelyNetworkError(err)) {
+                      reportNetworkFailure();
+                      await enqueueOfflineChange(userId, {
+                        type: 'create_category',
+                        userId,
+                        name,
+                      });
+                      return;
+                    }
+                    throw err;
+                  }
                 }}
                 onNavigateTab={(tab) => {
                   if (tab === 'trash') push({ name: 'trash' });
@@ -350,8 +696,40 @@ const MainShell: React.FC = () => {
                 }}
                 onSaveNote={handleSaveNote}
                 onMoveToTrash={async (noteId) => {
-                  await moveNoteToTrash(noteId);
-                  await refreshData(userId, profile?.email);
+                  const nowIso = new Date().toISOString();
+                  const target = activeNotes.find((n) => n.id === noteId);
+                  const nextActive = activeNotes.filter((n) => n.id !== noteId);
+                  const nextTrash = target
+                    ? [{ ...target, deleted_at: nowIso, is_pinned: false }, ...trashNotes]
+                    : trashNotes;
+                  setActiveNotes(nextActive);
+                  setTrashNotes(nextTrash);
+                  await persistLocalSnapshot(userId, {
+                    activeNotes: nextActive,
+                    trashNotes: nextTrash,
+                  });
+                  if (!isOnlineRef.current || forcedOfflineRef.current) {
+                    await enqueueOfflineChange(userId, {
+                      type: 'move_to_trash',
+                      noteId,
+                    });
+                    replaceTop({ name: 'trash' });
+                    return;
+                  }
+                  try {
+                    await moveNoteToTrash(noteId);
+                    await refreshData(userId, profile?.email);
+                  } catch (err: unknown) {
+                    if (isLikelyNetworkError(err)) {
+                      reportNetworkFailure();
+                      await enqueueOfflineChange(userId, {
+                        type: 'move_to_trash',
+                        noteId,
+                      });
+                    } else {
+                      throw err;
+                    }
+                  }
                   replaceTop({ name: 'trash' });
                 }}
               />
@@ -366,16 +744,92 @@ const MainShell: React.FC = () => {
                 onBack={pop}
                 onNavigateProfile={() => push({ name: 'profile' })}
                 onRestoreNote={async (noteId) => {
-                  await restoreNoteFromTrash(noteId);
-                  await refreshData(userId, profile?.email);
+                  const target = trashNotes.find((t) => t.id === noteId);
+                  const nextTrash = trashNotes.filter((t) => t.id !== noteId);
+                  const nextActive = target
+                    ? [{ ...target, deleted_at: null }, ...activeNotes]
+                    : activeNotes;
+                  setTrashNotes(nextTrash);
+                  setActiveNotes(nextActive);
+                  await persistLocalSnapshot(userId, {
+                    activeNotes: nextActive,
+                    trashNotes: nextTrash,
+                  });
+                  if (!isOnlineRef.current || forcedOfflineRef.current) {
+                    await enqueueOfflineChange(userId, {
+                      type: 'restore_note',
+                      noteId,
+                    });
+                    return;
+                  }
+                  try {
+                    await restoreNoteFromTrash(noteId);
+                    await refreshData(userId, profile?.email);
+                  } catch (err: unknown) {
+                    if (isLikelyNetworkError(err)) {
+                      reportNetworkFailure();
+                      await enqueueOfflineChange(userId, {
+                        type: 'restore_note',
+                        noteId,
+                      });
+                      return;
+                    }
+                    throw err;
+                  }
                 }}
                 onPermanentDeleteNote={async (note) => {
-                  await permanentlyDeleteNote(note);
-                  await refreshData(userId, profile?.email);
+                  const nextTrash = trashNotes.filter((t) => t.id !== note.id);
+                  setTrashNotes(nextTrash);
+                  await persistLocalSnapshot(userId, { trashNotes: nextTrash });
+                  if (!isOnlineRef.current || forcedOfflineRef.current) {
+                    await enqueueOfflineChange(userId, {
+                      type: 'permanent_delete',
+                      note,
+                    });
+                    return;
+                  }
+                  try {
+                    await permanentlyDeleteNote(note);
+                    await refreshData(userId, profile?.email);
+                  } catch (err: unknown) {
+                    if (isLikelyNetworkError(err)) {
+                      reportNetworkFailure();
+                      await enqueueOfflineChange(userId, {
+                        type: 'permanent_delete',
+                        note,
+                      });
+                      return;
+                    }
+                    throw err;
+                  }
                 }}
                 onEmptyTrash={async () => {
-                  await emptyUserTrash(userId, trashNotes);
-                  await refreshData(userId, profile?.email);
+                  const currentTrash = [...trashNotes];
+                  setTrashNotes([]);
+                  await persistLocalSnapshot(userId, { trashNotes: [] });
+                  if (!isOnlineRef.current || forcedOfflineRef.current) {
+                    await enqueueOfflineChange(userId, {
+                      type: 'empty_trash',
+                      userId,
+                      trashNotes: currentTrash,
+                    });
+                    return;
+                  }
+                  try {
+                    await emptyUserTrash(userId, currentTrash);
+                    await refreshData(userId, profile?.email);
+                  } catch (err: unknown) {
+                    if (isLikelyNetworkError(err)) {
+                      reportNetworkFailure();
+                      await enqueueOfflineChange(userId, {
+                        type: 'empty_trash',
+                        userId,
+                        trashNotes: currentTrash,
+                      });
+                      return;
+                    }
+                    throw err;
+                  }
                 }}
               />
             );
@@ -387,7 +841,13 @@ const MainShell: React.FC = () => {
                 trashNotes={trashNotes}
                 categories={categories}
                 onBack={pop}
-                onProfileUpdated={(updated) => setProfile(updated)}
+                onProfileUpdated={(updated) => {
+                  setProfile(updated);
+                  void persistLocalSnapshot(userId, { profile: updated });
+                }}
+                onSyncNow={async () => {
+                  await refreshData(userId, profile?.email);
+                }}
                 onLogout={async () => {
                   await signOutUser();
                   setUserId(null);
@@ -577,7 +1037,9 @@ export default function App() {
       <SafeAreaProvider>
         <LanguageProvider>
           <ThemeProvider>
-            <MainShell />
+            <NetworkProvider>
+              <MainShell />
+            </NetworkProvider>
           </ThemeProvider>
         </LanguageProvider>
       </SafeAreaProvider>

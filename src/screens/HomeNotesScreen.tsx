@@ -18,6 +18,7 @@ import { NoteBackgroundPattern } from '../components/NoteBackgroundPattern';
 import { ScalePressable } from '../components/ScalePressable';
 import { HomeNotesSkeleton } from '../components/SkeletonLoader';
 import { useLanguage } from '../context/LanguageContext';
+import { useNetwork } from '../context/NetworkContext';
 import { useTheme } from '../context/ThemeContext';
 import { translateCategoryName } from '../i18n/translations';
 import {
@@ -82,6 +83,8 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
 }) => {
   const { theme, mode } = useTheme();
   const { language, t } = useLanguage();
+  const { status: netStatus, pendingSyncCount, isSyncing, checkNow } =
+    useNetwork();
   const scrollableRef = useAnimatedRef<Animated.ScrollView>();
   const keyExtractor = useCallback((item: Note) => item.id, []);
   const [searchQuery, setSearchQuery] = useState('');
@@ -541,7 +544,61 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                     {t.home.batchDelete}
                   </Text>
                 </View>
-              ) : null}
+              ) : (
+                <ScalePressable
+                  onPress={() => void checkNow(true)}
+                  style={[
+                    styles.networkStatusPill,
+                    {
+                      backgroundColor:
+                        netStatus === 'offline'
+                          ? '#FEF3C7'
+                          : theme.colors.surfaceMuted,
+                      borderColor:
+                        netStatus === 'offline'
+                          ? '#F59E0B'
+                          : theme.colors.border,
+                    },
+                  ]}
+                >
+                  {isSyncing || netStatus === 'checking' ? (
+                    <ActivityIndicator
+                      size={10}
+                      color={theme.colors.primaryDeep}
+                    />
+                  ) : (
+                    <View
+                      style={[
+                        styles.networkStatusDot,
+                        {
+                          backgroundColor:
+                            netStatus === 'online' ? '#16A34A' : '#D97706',
+                        },
+                      ]}
+                    />
+                  )}
+                  <Text
+                    style={[
+                      styles.networkStatusText,
+                      {
+                        color:
+                          netStatus === 'offline'
+                            ? '#92400E'
+                            : theme.colors.textSecondary,
+                      },
+                    ]}
+                  >
+                    {isSyncing
+                      ? t.home.statusSyncing
+                      : netStatus === 'checking'
+                      ? t.home.statusChecking
+                      : netStatus === 'online'
+                      ? t.home.statusOnline
+                      : t.home.statusOffline}
+                    {pendingSyncCount > 0 ? ` (${pendingSyncCount})` : ''}
+                  </Text>
+                </ScalePressable>
+              )}
               <ScalePressable
                 onPress={() => onNavigateTab('profile')}
                 style={[
@@ -1431,5 +1488,23 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     backgroundColor: 'rgba(239, 68, 68, 0.06)',
     zIndex: 5,
+  },
+  networkStatusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 9999,
+    borderWidth: 1,
+  },
+  networkStatusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  networkStatusText: {
+    fontSize: 10.5,
+    fontFamily: FONT_FAMILIES.bold,
   },
 });
