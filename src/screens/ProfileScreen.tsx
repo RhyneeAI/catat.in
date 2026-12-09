@@ -18,7 +18,6 @@ import { ScalePressable } from '../components/ScalePressable';
 import { useLanguage } from '../context/LanguageContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useTheme } from '../context/ThemeContext';
-import { MAX_DEVICES_PER_ACCOUNT } from '../services/deviceService';
 import { decodeBase64ToUint8Array } from '../services/notesService';
 import {
   MAX_USERNAME_LENGTH,
@@ -38,7 +37,6 @@ interface ProfileScreenProps {
   activeNotes: Note[];
   trashNotes: Note[];
   categories: Category[];
-  activeDeviceCount?: number;
   connectedServicesCount?: number;
   onBack: () => void;
   onProfileUpdated: (updated: UserProfile) => void;
@@ -53,7 +51,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   activeNotes,
   trashNotes,
   categories,
-  activeDeviceCount = 1,
   connectedServicesCount = 0,
   onBack,
   onProfileUpdated,
@@ -375,7 +372,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             >
               {
                 t.profile.greetingMessages[
-                  greetingIndex % t.profile.greetingMessages.length
+                greetingIndex % t.profile.greetingMessages.length
                 ]
               }
             </Text>
@@ -632,21 +629,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   style={[styles.rowSub, { color: theme.colors.textMuted }]}
                 >
                   {currentEmail || t.profile.accountSecurityDesc}
-                </Text>
-              </View>
-              <View
-                style={[
-                  styles.menuBadgePill,
-                  { backgroundColor: theme.colors.surfaceMuted },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.menuBadgeText,
-                    { color: theme.colors.primaryDeep },
-                  ]}
-                >
-                  {`${activeDeviceCount}/${MAX_DEVICES_PER_ACCOUNT}`}
                 </Text>
               </View>
               <Feather

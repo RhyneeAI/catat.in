@@ -145,7 +145,11 @@ export const NotionHubScreen: React.FC<NotionHubScreenProps> = ({
                 numberOfLines={1}
                 style={[styles.topSub, { color: theme.colors.textMuted }]}
               >
-                {notionConnection.workspaceName}
+                {notionConnection.accounts && notionConnection.accounts.length > 1
+                  ? notionConnection.accounts
+                    .map((acct) => acct.workspaceName)
+                    .join(' · ')
+                  : notionConnection.workspaceName}
               </Text>
             ) : null}
           </View>
@@ -367,12 +371,13 @@ export const NotionHubScreen: React.FC<NotionHubScreenProps> = ({
                       ]}
                     >
                       <Text
+                        numberOfLines={1}
                         style={[
                           styles.badgeText,
                           { color: theme.colors.primaryDeep },
                         ]}
                       >
-                        {t.home.notionLiveSyncBadge}
+                        {page.workspaceName || t.home.notionLiveSyncBadge}
                       </Text>
                     </View>
                   </View>
@@ -382,10 +387,10 @@ export const NotionHubScreen: React.FC<NotionHubScreenProps> = ({
                     >
                       {page.lastEditedTime
                         ? formatRelativeTime(
-                            page.lastEditedTime,
-                            new Date(),
-                            language
-                          )
+                          page.lastEditedTime,
+                          new Date(),
+                          language
+                        )
                         : notionConnection.workspaceName || 'Notion'}
                     </Text>
                     <Feather

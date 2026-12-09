@@ -28,6 +28,7 @@ import {
   signUpWithEmail,
   verifyOtpAndUpdatePassword,
 } from '../services/authService';
+import { markExplicitManualSignInPending } from '../services/deviceService';
 import { FONT_FAMILIES } from '../theme/theme';
 import { useSingleFlight } from '../utils/actionGuard';
 
@@ -72,9 +73,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setLoading(true);
     try {
       if (tab === 'login') {
+        await markExplicitManualSignInPending(true);
         await signInWithEmail(email, password);
         onAuthenticated();
       } else {
+        await markExplicitManualSignInPending(true);
         const res = await signUpWithEmail(
           email,
           password,
@@ -110,6 +113,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           ? undefined
           : (await Linking.getInitialURL().catch(() => null)) ?? undefined;
       const redirectTo = getAuthRedirectUrl(initialUrl);
+      await markExplicitManualSignInPending(true);
       const data = await signInWithGoogleOAuth(redirectTo);
       if (data?.url) {
         const parsed = await launchOAuthFlow(data.url, redirectTo);

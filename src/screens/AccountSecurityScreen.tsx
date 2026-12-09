@@ -88,6 +88,8 @@ export const AccountSecurityScreen: React.FC<AccountSecurityScreenProps> = ({
   profileRef.current = profile;
   const onProfileUpdatedRef = useRef(onProfileUpdated);
   onProfileUpdatedRef.current = onProfileUpdated;
+  const onDevicesChangedRef = useRef(onDevicesChanged);
+  onDevicesChangedRef.current = onDevicesChanged;
   const pendingNewEmailRef = useRef<string | null>(pendingNewEmail);
   pendingNewEmailRef.current = pendingNewEmail;
 
@@ -143,13 +145,13 @@ export const AccountSecurityScreen: React.FC<AccountSecurityScreenProps> = ({
       ]);
       setCurrentDeviceId(localDev.deviceId);
       setDevices(list);
-      onDevicesChanged?.(list);
+      onDevicesChangedRef.current?.(list);
     } catch {
       // Keep cached/initial device list if offline
     } finally {
       setLoadingDevices(false);
     }
-  }, [onDevicesChanged, profile.id]);
+  }, [profile.id]);
 
   useEffect(() => {
     void fetchAuthStatusInternal();

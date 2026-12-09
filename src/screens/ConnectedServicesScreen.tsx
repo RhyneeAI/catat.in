@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -26,11 +26,13 @@ import {
 } from '../services/authService';
 import {
   DEFAULT_NOTION_CONNECTION,
+  MAX_NOTION_ACCOUNTS,
   NotionConnectionState,
   connectNotionWithToken,
   disconnectNotion,
   loadNotionConnection,
   refreshNotionTargets,
+  switchActiveNotionAccount,
 } from '../services/notionService';
 import { FONT_FAMILIES } from '../theme/theme';
 import { useSingleFlight } from '../utils/actionGuard';
@@ -69,41 +71,49 @@ export const ConnectedServicesScreen: React.FC<ConnectedServicesScreenProps> = (
   );
   const [notionTokenInput, setNotionTokenInput] = useState('');
   const [showNotionToken, setShowNotionToken] = useState(false);
+  const [showAddNotionForm, setShowAddNotionForm] = useState(false);
   const [notionBusy, setNotionBusy] = useState(false);
   const [notionNotice, setNotionNotice] = useState<{
     text: string;
     isError?: boolean;
   } | null>(null);
 
-  const refreshGoogleStatus = useCallback(
-    async (showSpinner = false) => {
-      if (showSpinner) setLoadingGoogleStatus(true);
-      try {
-        const status = await fetchCurrentAuthStatus();
-        setGoogleConnected(status.googleConnected);
-        onGoogleStatusChanged?.(status.googleConnected);
-      } catch {
-        // Ignore transient network errors
-      } finally {
-        if (showSpinner) setLoadingGoogleStatus(false);
-      }
-    },
-    [onGoogleStatusChanged]
-  );
+  const onGoogleStatusChangedRef = useRef(onGoogleStatusChanged);
+  onGoogleStatusChangedRef.current = onGoogleStatusChanged;
+  const onNotionChangedRef = useRef(onNotionChanged);
+  onNotionChangedRef.current = onNotionChanged;
+
+  const refreshGoogleStatus = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setLoadingGoogleStatus(true);
+    try {
+      const status = await fetchCurrentAuthStatus();
+      setGoogleConnected(status.googleConnected);
+      onGoogleStatusChangedRef.current?.(status.googleConnected);
+    } catch {
+      // Ignore transient network errors
+    } finally {
+      if (showSpinner) setLoadingGoogleStatus(false);
+    }
+  }, []);
 
   useEffect(() => {
+    let active = true;
     void refreshGoogleStatus(true);
     void loadNotionConnection(userId).then((conn) => {
+      if (!active) return;
       setNotionState(conn);
-      onNotionChanged?.(conn);
+      onNotionChangedRef.current?.(conn);
     });
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         void refreshGoogleStatus(false);
       }
     });
-    return () => sub.remove();
-  }, [onNotionChanged, refreshGoogleStatus, userId]);
+    return () => {
+      active = false;
+      sub.remove();
+    };
+  }, [refreshGoogleStatus, userId]);
 
   const handleConnectGoogle = async () => {
     if (linkingGoogle) return;
@@ -143,8 +153,9 @@ export const ConnectedServicesScreen: React.FC<ConnectedServicesScreenProps> = (
       try {
         const next = await connectNotionWithToken(userId, notionTokenInput);
         setNotionState(next);
-        onNotionChanged?.(next);
+        onNotionChangedRef.current?.(next);
         setNotionTokenInput('');
+        setShowAddNotionForm(false);
         setNotionNotice({
           text: t.profile.notionConnectedSuccess,
           isError: false,
@@ -161,15 +172,15 @@ export const ConnectedServicesScreen: React.FC<ConnectedServicesScreenProps> = (
     });
   };
 
-  const handleRefreshNotionTargets = async () => {
+  const handleRefreshNotionTargets = async (accountId?: string) => {
     if (notionBusy) return;
-    await singleFlight.run('refresh-notion', async () => {
+    await singleFlight.run(`refresh-notion-${accountId ?? 'active'}`, async () => {
       setNotionNotice(null);
       setNotionBusy(true);
       try {
-        const next = await refreshNotionTargets(userId);
+        const next = await refreshNotionTargets(userId, { accountId });
         setNotionState(next);
-        onNotionChanged?.(next);
+        onNotionChangedRef.current?.(next);
       } catch (err: unknown) {
         setNotionNotice({
           text:
@@ -184,14 +195,33 @@ export const ConnectedServicesScreen: React.FC<ConnectedServicesScreenProps> = (
     });
   };
 
-  const handleDisconnectNotion = async () => {
+  const handleSwitchActiveNotionAccount = async (accountId: string) => {
     if (notionBusy) return;
-    await singleFlight.run('disconnect-notion', async () => {
+    await singleFlight.run(`switch-notion-${accountId}`, async () => {
       setNotionBusy(true);
       try {
-        const cleared = await disconnectNotion(userId);
+        const next = await switchActiveNotionAccount(userId, accountId);
+        setNotionState(next);
+        onNotionChangedRef.current?.(next);
+      } finally {
+        setNotionBusy(false);
+      }
+    });
+  };
+
+  const handleDisconnectNotion = async (accountId?: string) => {
+    if (notionBusy) return;
+    await singleFlight.run(`disconnect-notion-${accountId ?? 'all'}`, async () => {
+      setNotionBusy(true);
+      try {
+        const cleared = await disconnectNotion(
+          userId,
+          undefined,
+          undefined,
+          accountId
+        );
         setNotionState(cleared);
-        onNotionChanged?.(cleared);
+        onNotionChangedRef.current?.(cleared);
         setNotionNotice({
           text: t.profile.notionDisconnectedSuccess,
           isError: false,
@@ -201,6 +231,25 @@ export const ConnectedServicesScreen: React.FC<ConnectedServicesScreenProps> = (
       }
     });
   };
+
+  const connectedNotionAccounts =
+    notionState.accounts && notionState.accounts.length > 0
+      ? notionState.accounts
+      : notionState.connected && notionState.workspaceName
+        ? [
+          {
+            accountId: notionState.activeAccountId || 'default',
+            workspaceName: notionState.workspaceName,
+            botName: notionState.botName || 'CATAT.IN Integration',
+            selectedTargetId: notionState.selectedTargetId,
+            selectedTargetTitle: notionState.selectedTargetTitle,
+            targets: notionState.targets,
+            connectedAt: notionState.connectedAt || new Date().toISOString(),
+          },
+        ]
+        : [];
+  const canAddMoreNotionAccounts =
+    connectedNotionAccounts.length < MAX_NOTION_ACCOUNTS;
 
   const renderStatusPill = (connected: boolean) => (
     <View
@@ -365,92 +414,210 @@ export const ConnectedServicesScreen: React.FC<ConnectedServicesScreenProps> = (
                 {t.profile.notionSectionDesc}
               </Text>
             </View>
-            {renderStatusPill(notionState.connected)}
-          </View>
-
-          {notionState.connected ? (
-            <View style={styles.notionConnectedBox}>
-              <View
+            <View
+              style={[
+                styles.notionSlotPill,
+                { backgroundColor: theme.colors.surfaceMuted },
+              ]}
+            >
+              <Text
                 style={[
-                  styles.notionWorkspacePill,
-                  { backgroundColor: theme.colors.calloutBackground },
+                  styles.notionSlotText,
+                  { color: theme.colors.primaryDeep },
                 ]}
               >
-                <Feather
-                  name="layers"
-                  size={13}
-                  color={theme.colors.primaryDeep}
-                  style={{ marginRight: 6 }}
-                />
-                <Text
-                  style={[
-                    styles.notionWorkspaceText,
-                    { color: theme.colors.primaryDeep },
-                  ]}
-                >
-                  {t.profile.notionWorkspaceLabel}:{' '}
-                  {notionState.workspaceName || 'Notion Workspace'}
-                </Text>
-              </View>
+                {`${connectedNotionAccounts.length}/${MAX_NOTION_ACCOUNTS}`}
+              </Text>
+            </View>
+          </View>
 
-              <View style={styles.notionFooterActions}>
-                <ScalePressable
-                  onPress={handleRefreshNotionTargets}
-                  style={[
-                    styles.notionActionBtn,
-                    { backgroundColor: theme.colors.surfaceMuted },
-                  ]}
-                >
-                  {notionBusy ? (
-                    <ActivityIndicator
-                      size="small"
-                      color={theme.colors.primary}
-                    />
-                  ) : (
-                    <>
-                      <Feather
-                        name="refresh-cw"
-                        size={12}
-                        color={theme.colors.primaryDeep}
-                        style={{ marginRight: 5 }}
-                      />
-                      <Text
-                        style={[
-                          styles.notionActionText,
-                          { color: theme.colors.primaryDeep },
-                        ]}
-                      >
-                        {t.profile.notionRefreshBtn}
-                      </Text>
-                    </>
-                  )}
-                </ScalePressable>
-
-                <ScalePressable
-                  onPress={handleDisconnectNotion}
-                  style={[
-                    styles.notionActionBtn,
-                    { backgroundColor: theme.colors.dangerSurface },
-                  ]}
-                >
-                  <Feather
-                    name="x-circle"
-                    size={12}
-                    color={theme.colors.danger}
-                    style={{ marginRight: 5 }}
-                  />
-                  <Text
+          {connectedNotionAccounts.length > 0 ? (
+            <View style={styles.notionConnectedBox}>
+              {connectedNotionAccounts.map((acct) => {
+                const isDefaultAcct =
+                  acct.accountId === notionState.activeAccountId ||
+                  connectedNotionAccounts.length === 1;
+                return (
+                  <View
+                    key={acct.accountId}
                     style={[
-                      styles.notionActionText,
-                      { color: theme.colors.danger },
+                      styles.notionAccountItem,
+                      {
+                        backgroundColor: theme.colors.surfaceMuted,
+                        borderColor: isDefaultAcct
+                          ? theme.colors.primary
+                          : theme.colors.border,
+                      },
                     ]}
                   >
-                    {t.profile.notionDisconnectBtn}
-                  </Text>
-                </ScalePressable>
-              </View>
+                    <View style={styles.notionAccountHeader}>
+                      <View
+                        style={[
+                          styles.notionWorkspacePill,
+                          { backgroundColor: theme.colors.calloutBackground },
+                        ]}
+                      >
+                        <Feather
+                          name="layers"
+                          size={12}
+                          color={theme.colors.primaryDeep}
+                          style={{ marginRight: 5 }}
+                        />
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.notionWorkspaceText,
+                            { color: theme.colors.primaryDeep },
+                          ]}
+                        >
+                          {acct.workspaceName || 'Notion Workspace'}
+                        </Text>
+                      </View>
+                      {isDefaultAcct ? (
+                        <View
+                          style={[
+                            styles.defaultAccountPill,
+                            { backgroundColor: theme.colors.primaryHighlight },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.defaultAccountText,
+                              { color: theme.colors.primaryDeep },
+                            ]}
+                          >
+                            {t.profile.notionActiveUploadBadge}
+                          </Text>
+                        </View>
+                      ) : (
+                        <ScalePressable
+                          disabled={notionBusy}
+                          onPress={() =>
+                            void handleSwitchActiveNotionAccount(acct.accountId)
+                          }
+                          style={[
+                            styles.defaultAccountPill,
+                            { backgroundColor: theme.colors.surface },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.defaultAccountText,
+                              { color: theme.colors.textSecondary },
+                            ]}
+                          >
+                            {t.profile.notionSetDefaultBtn}
+                          </Text>
+                        </ScalePressable>
+                      )}
+                    </View>
+
+                    <View style={styles.notionFooterActions}>
+                      <ScalePressable
+                        disabled={notionBusy}
+                        onPress={() => void handleRefreshNotionTargets(acct.accountId)}
+                        style={[
+                          styles.notionActionBtn,
+                          { backgroundColor: theme.colors.surface },
+                        ]}
+                      >
+                        {notionBusy ? (
+                          <ActivityIndicator
+                            size="small"
+                            color={theme.colors.primary}
+                          />
+                        ) : (
+                          <>
+                            <Feather
+                              name="refresh-cw"
+                              size={12}
+                              color={theme.colors.primaryDeep}
+                              style={{ marginRight: 5 }}
+                            />
+                            <Text
+                              style={[
+                                styles.notionActionText,
+                                { color: theme.colors.primaryDeep },
+                              ]}
+                            >
+                              {t.profile.notionRefreshBtn}
+                            </Text>
+                          </>
+                        )}
+                      </ScalePressable>
+
+                      <ScalePressable
+                        disabled={notionBusy}
+                        onPress={() => void handleDisconnectNotion(acct.accountId)}
+                        style={[
+                          styles.notionActionBtn,
+                          { backgroundColor: theme.colors.dangerSurface },
+                        ]}
+                      >
+                        <Feather
+                          name="x-circle"
+                          size={12}
+                          color={theme.colors.danger}
+                          style={{ marginRight: 5 }}
+                        />
+                        <Text
+                          style={[
+                            styles.notionActionText,
+                            { color: theme.colors.danger },
+                          ]}
+                        >
+                          {t.profile.notionDisconnectBtn}
+                        </Text>
+                      </ScalePressable>
+                    </View>
+                  </View>
+                );
+              })}
+
+              {canAddMoreNotionAccounts ? (
+                !showAddNotionForm ? (
+                  <ScalePressable
+                    onPress={() => setShowAddNotionForm(true)}
+                    style={[
+                      styles.connectBtn,
+                      {
+                        marginTop: 2,
+                        borderColor: theme.colors.border,
+                        backgroundColor: theme.colors.surfaceMuted,
+                      },
+                    ]}
+                  >
+                    <Feather
+                      name="plus-circle"
+                      size={13}
+                      color={theme.colors.primaryDeep}
+                      style={{ marginRight: 6 }}
+                    />
+                    <Text
+                      style={[
+                        styles.connectBtnText,
+                        { color: theme.colors.primaryDeep },
+                      ]}
+                    >
+                      {t.profile.notionAddAccountBtn}
+                    </Text>
+                  </ScalePressable>
+                ) : null
+              ) : (
+                <Text
+                  style={[
+                    styles.notionLimitHint,
+                    { color: theme.colors.textMuted },
+                  ]}
+                >
+                  {t.profile.notionFreePlanLimit}
+                </Text>
+              )}
             </View>
-          ) : (
+          ) : null}
+
+          {connectedNotionAccounts.length === 0 ||
+            (canAddMoreNotionAccounts && showAddNotionForm) ? (
             <View style={styles.notionSetupBox}>
               <View
                 style={[
@@ -529,35 +696,61 @@ export const ConnectedServicesScreen: React.FC<ConnectedServicesScreenProps> = (
                 </ScalePressable>
               </View>
 
-              <ScalePressable
-                disabled={notionBusy}
-                onPress={handleConnectNotion}
-                style={[
-                  styles.notionConnectBtn,
-                  {
-                    backgroundColor: theme.colors.primary,
-                    opacity: notionBusy ? 0.7 : 1,
-                  },
-                ]}
-              >
-                {notionBusy ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <>
-                    <Feather
-                      name="link-2"
-                      size={14}
-                      color="#FFFFFF"
-                      style={{ marginRight: 6 }}
-                    />
-                    <Text style={styles.notionConnectBtnText}>
-                      {t.profile.notionConnectBtn}
+              <View style={styles.notionFooterActions}>
+                {connectedNotionAccounts.length > 0 ? (
+                  <ScalePressable
+                    disabled={notionBusy}
+                    onPress={() => {
+                      setShowAddNotionForm(false);
+                      setNotionTokenInput('');
+                    }}
+                    style={[
+                      styles.notionActionBtn,
+                      { backgroundColor: theme.colors.surfaceMuted },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.notionActionText,
+                        { color: theme.colors.textSecondary },
+                      ]}
+                    >
+                      {t.common.cancel}
                     </Text>
-                  </>
-                )}
-              </ScalePressable>
+                  </ScalePressable>
+                ) : null}
+
+                <ScalePressable
+                  disabled={notionBusy}
+                  onPress={handleConnectNotion}
+                  style={[
+                    styles.notionConnectBtn,
+                    {
+                      flex: 2,
+                      backgroundColor: theme.colors.primary,
+                      opacity: notionBusy ? 0.7 : 1,
+                    },
+                  ]}
+                >
+                  {notionBusy ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <>
+                      <Feather
+                        name="link-2"
+                        size={14}
+                        color="#FFFFFF"
+                        style={{ marginRight: 6 }}
+                      />
+                      <Text style={styles.notionConnectBtnText}>
+                        {t.profile.notionConnectBtn}
+                      </Text>
+                    </>
+                  )}
+                </ScalePressable>
+              </View>
             </View>
-          )}
+          ) : null}
 
           {notionNotice ? (
             <Text
@@ -686,10 +879,45 @@ const styles = StyleSheet.create({
     marginTop: 12,
     gap: 10,
   },
+  notionSlotPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 9999,
+  },
+  notionSlotText: {
+    fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  notionAccountItem: {
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 12,
+    gap: 10,
+  },
+  notionAccountHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  defaultAccountPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 9999,
+  },
+  defaultAccountText: {
+    fontSize: 10.5,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  notionLimitHint: {
+    fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.medium,
+    textAlign: 'center',
+  },
   notionWorkspacePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
+    flexShrink: 1,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 9999,

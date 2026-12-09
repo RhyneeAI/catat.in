@@ -3,6 +3,7 @@ import { Note, NoteBlock } from '../types/models';
 
 export const NOTION_API_BASE = 'https://api.notion.com/v1';
 export const NOTION_API_VERSION = '2022-06-28';
+export const MAX_NOTION_ACCOUNTS = 2;
 
 const NOTION_TOKEN_PREFIX = 'catatin_notion_token_';
 const NOTION_META_PREFIX = 'catatin_notion_meta_';
@@ -18,6 +19,8 @@ export interface NotionWorkspaceTarget {
   url?: string;
   lastEditedTime?: string | null;
   iconEmoji?: string | null;
+  accountId?: string;
+  workspaceName?: string;
 }
 
 export interface NotionRichTextSegment {
@@ -72,7 +75,19 @@ export interface NotionPageDocument {
   blocks: NotionRenderedBlock[];
   hasMoreBlocks?: boolean;
   nextCursor?: string | null;
+  accountId?: string;
+  workspaceName?: string;
   fetchedAt: string;
+}
+
+export interface NotionAccountConnection {
+  accountId: string;
+  workspaceName: string;
+  botName: string;
+  selectedTargetId: string | null;
+  selectedTargetTitle: string | null;
+  targets: NotionWorkspaceTarget[];
+  connectedAt: string;
 }
 
 export interface NotionConnectionState {
@@ -83,6 +98,8 @@ export interface NotionConnectionState {
   selectedTargetTitle: string | null;
   targets: NotionWorkspaceTarget[];
   connectedAt: string | null;
+  activeAccountId?: string | null;
+  accounts?: NotionAccountConnection[];
 }
 
 export const DEFAULT_NOTION_CONNECTION: NotionConnectionState = {
@@ -93,6 +110,8 @@ export const DEFAULT_NOTION_CONNECTION: NotionConnectionState = {
   selectedTargetTitle: null,
   targets: [],
   connectedAt: null,
+  activeAccountId: null,
+  accounts: [],
 };
 
 export interface NotionRequestOptions {
@@ -311,8 +330,8 @@ export function parseNotionBlock(rawBlock: Record<string, unknown>): NotionRende
     const label = rawType === 'child_page' && typeof payload.title === 'string'
       ? payload.title
       : rawType === 'child_database' && typeof payload.title === 'string'
-      ? payload.title
-      : `[${rawType}]`;
+        ? payload.title
+        : `[${rawType}]`;
     return {
       id,
       type: 'unsupported',
@@ -431,10 +450,10 @@ export function convertNotionBlocksToNoteBlocks(
         content: blk.plainText || blk.url || '',
         format: firstSeg
           ? {
-              bold: firstSeg.bold,
-              italic: firstSeg.italic,
-              underline: firstSeg.underline,
-            }
+            bold: firstSeg.bold,
+            italic: firstSeg.italic,
+            underline: firstSeg.underline,
+          }
           : undefined,
       });
     }
@@ -621,6 +640,64 @@ function parseTargetsFromSearch(
   return targets;
 }
 
+function getAccountTokenKey(userId: string, accountId: string): string {
+  return `${NOTION_TOKEN_PREFIX}${userId}_${accountId}`;
+}
+
+function getLegacyAccountFallbackId(workspaceName?: string | null): string {
+  const slug = (workspaceName || 'default')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return slug || 'default';
+}
+
+function normalizeNotionAccounts(
+  state: NotionConnectionState
+): NotionAccountConnection[] {
+  if (Array.isArray(state.accounts) && state.accounts.length > 0) {
+    return state.accounts;
+  }
+  if (state.connected && state.workspaceName) {
+    const accountId =
+      state.activeAccountId || getLegacyAccountFallbackId(state.workspaceName);
+    return [
+      {
+        accountId,
+        workspaceName: state.workspaceName,
+        botName: state.botName || 'CATAT.IN Integration',
+        selectedTargetId: state.selectedTargetId,
+        selectedTargetTitle: state.selectedTargetTitle,
+        targets: state.targets || [],
+        connectedAt: state.connectedAt || new Date().toISOString(),
+      },
+    ];
+  }
+  return [];
+}
+
+function buildStateFromAccounts(
+  accounts: NotionAccountConnection[],
+  preferredActiveId?: string | null
+): NotionConnectionState {
+  if (accounts.length === 0) {
+    return DEFAULT_NOTION_CONNECTION;
+  }
+  const active =
+    accounts.find((a) => a.accountId === preferredActiveId) ?? accounts[0];
+  return {
+    connected: true,
+    workspaceName: active.workspaceName,
+    botName: active.botName,
+    selectedTargetId: active.selectedTargetId,
+    selectedTargetTitle: active.selectedTargetTitle,
+    targets: active.targets,
+    connectedAt: active.connectedAt,
+    activeAccountId: active.accountId,
+    accounts,
+  };
+}
+
 export async function loadNotionConnection(
   userId: string,
   metaStorage: StorageAdapter = createAdaptiveStorage()
@@ -630,11 +707,17 @@ export async function loadNotionConnection(
   if (!raw) return DEFAULT_NOTION_CONNECTION;
   try {
     const parsed = JSON.parse(raw) as Partial<NotionConnectionState>;
-    return {
+    const merged: NotionConnectionState = {
       ...DEFAULT_NOTION_CONNECTION,
       ...parsed,
       targets: Array.isArray(parsed.targets) ? parsed.targets : [],
+      accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
     };
+    const normalizedAccounts = normalizeNotionAccounts(merged);
+    if (!merged.connected || normalizedAccounts.length === 0) {
+      return DEFAULT_NOTION_CONNECTION;
+    }
+    return buildStateFromAccounts(normalizedAccounts, merged.activeAccountId);
   } catch {
     return DEFAULT_NOTION_CONNECTION;
   }
@@ -698,12 +781,32 @@ export async function connectNotionWithToken(
       ? botObj.workspace_name
       : 'Notion Workspace';
   const botName = typeof me.name === 'string' ? me.name : 'CATAT.IN Integration';
+  const accountId =
+    typeof me.id === 'string' && me.id.trim()
+      ? me.id.trim()
+      : getLegacyAccountFallbackId(workspaceName);
 
-  const targets = parseTargetsFromSearch(searchRes);
+  const existingState = await loadNotionConnection(userId, metaStorage);
+  const existingAccounts = normalizeNotionAccounts(existingState);
+  const existingIndex = existingAccounts.findIndex(
+    (a) => a.accountId === accountId
+  );
+
+  if (existingIndex === -1 && existingAccounts.length >= MAX_NOTION_ACCOUNTS) {
+    throw new Error(
+      `Free Plan supports up to ${MAX_NOTION_ACCOUNTS} Notion accounts. Disconnect one first.`
+    );
+  }
+
+  const targets = parseTargetsFromSearch(searchRes).map((item) => ({
+    ...item,
+    accountId,
+    workspaceName,
+  }));
   const firstTarget = targets[0] ?? null;
 
-  const state: NotionConnectionState = {
-    connected: true,
+  const accountRecord: NotionAccountConnection = {
+    accountId,
     workspaceName,
     botName,
     selectedTargetId: firstTarget ? firstTarget.id : null,
@@ -712,9 +815,59 @@ export async function connectNotionWithToken(
     connectedAt: new Date().toISOString(),
   };
 
+  const nextAccounts =
+    existingIndex >= 0
+      ? existingAccounts.map((a, i) => (i === existingIndex ? accountRecord : a))
+      : [...existingAccounts, accountRecord];
+
+  for (const prevAcct of existingAccounts) {
+    const existingAcctToken = await secretStorage.getItem(
+      getAccountTokenKey(userId, prevAcct.accountId)
+    );
+    if (!existingAcctToken) {
+      const legacyToken = await secretStorage.getItem(
+        `${NOTION_TOKEN_PREFIX}${userId}`
+      );
+      if (legacyToken) {
+        await secretStorage.setItem(
+          getAccountTokenKey(userId, prevAcct.accountId),
+          legacyToken
+        );
+      }
+    }
+  }
+
+  await secretStorage.setItem(getAccountTokenKey(userId, accountId), check.trimmed);
   await secretStorage.setItem(`${NOTION_TOKEN_PREFIX}${userId}`, check.trimmed);
-  await persistNotionConnection(userId, state, metaStorage);
-  return state;
+
+  const nextState = buildStateFromAccounts(nextAccounts, accountId);
+  await persistNotionConnection(userId, nextState, metaStorage);
+  return nextState;
+}
+
+export async function switchActiveNotionAccount(
+  userId: string,
+  accountId: string,
+  options: {
+    secretStorage?: StorageAdapter;
+    metaStorage?: StorageAdapter;
+  } = {}
+): Promise<NotionConnectionState> {
+  const secretStorage = options.secretStorage ?? createNotionSecretStorage();
+  const metaStorage = options.metaStorage ?? createAdaptiveStorage();
+  const existingState = await loadNotionConnection(userId, metaStorage);
+  const accounts = normalizeNotionAccounts(existingState);
+  const nextState = buildStateFromAccounts(accounts, accountId);
+  if (nextState.activeAccountId) {
+    const token = await secretStorage.getItem(
+      getAccountTokenKey(userId, nextState.activeAccountId)
+    );
+    if (token) {
+      await secretStorage.setItem(`${NOTION_TOKEN_PREFIX}${userId}`, token);
+    }
+  }
+  await persistNotionConnection(userId, nextState, metaStorage);
+  return nextState;
 }
 
 export async function refreshNotionTargets(
@@ -722,17 +875,24 @@ export async function refreshNotionTargets(
   options: NotionRequestOptions & {
     secretStorage?: StorageAdapter;
     metaStorage?: StorageAdapter;
+    accountId?: string;
   } = {}
 ): Promise<NotionConnectionState> {
   const secretStorage = options.secretStorage ?? createNotionSecretStorage();
   const metaStorage = options.metaStorage ?? createAdaptiveStorage();
 
-  const token = await secretStorage.getItem(`${NOTION_TOKEN_PREFIX}${userId}`);
-  if (!token) {
-    throw new Error('Notion integration is not connected yet.');
-  }
-
   const existing = await loadNotionConnection(userId, metaStorage);
+  const existingAccounts = normalizeNotionAccounts(existing);
+  const targetAccountId =
+    options.accountId ?? existing.activeAccountId ?? existingAccounts[0]?.accountId;
+
+  const token = await resolveNotionTokenOrThrow(
+    userId,
+    secretStorage,
+    metaStorage,
+    targetAccountId
+  );
+
   const searchRes = await notionApiRequest<Record<string, unknown>>(
     '/search',
     'POST',
@@ -747,18 +907,50 @@ export async function refreshNotionTargets(
     options
   );
 
-  const targets = parseTargetsFromSearch(searchRes);
-  const retained = targets.find((t) => t.id === existing.selectedTargetId);
+  const matchedAccount = existingAccounts.find(
+    (a) => a.accountId === targetAccountId
+  );
+  const workspaceName =
+    matchedAccount?.workspaceName || existing.workspaceName || 'Notion Workspace';
+
+  const targets = parseTargetsFromSearch(searchRes).map((t) => ({
+    ...t,
+    accountId: targetAccountId,
+    workspaceName,
+  }));
+  const prevSelectedId =
+    matchedAccount?.selectedTargetId ?? existing.selectedTargetId;
+  const retained = targets.find((t) => t.id === prevSelectedId);
   const fallback = retained ?? targets[0] ?? null;
 
-  const nextState: NotionConnectionState = {
-    ...existing,
-    connected: true,
-    targets,
-    selectedTargetId: fallback ? fallback.id : null,
-    selectedTargetTitle: fallback ? fallback.title : null,
-  };
+  const updatedAccounts: NotionAccountConnection[] =
+    existingAccounts.length > 0
+      ? existingAccounts.map((a) =>
+        a.accountId === targetAccountId
+          ? {
+            ...a,
+            targets,
+            selectedTargetId: fallback ? fallback.id : null,
+            selectedTargetTitle: fallback ? fallback.title : null,
+          }
+          : a
+      )
+      : [
+        {
+          accountId: targetAccountId || 'default',
+          workspaceName,
+          botName: existing.botName || 'CATAT.IN Integration',
+          targets,
+          selectedTargetId: fallback ? fallback.id : null,
+          selectedTargetTitle: fallback ? fallback.title : null,
+          connectedAt: existing.connectedAt || new Date().toISOString(),
+        },
+      ];
 
+  const nextState = buildStateFromAccounts(
+    updatedAccounts,
+    existing.activeAccountId ?? targetAccountId
+  );
   await persistNotionConnection(userId, nextState, metaStorage);
   return nextState;
 }
@@ -769,8 +961,29 @@ export async function selectNotionTarget(
   metaStorage: StorageAdapter = createAdaptiveStorage()
 ): Promise<NotionConnectionState> {
   const existing = await loadNotionConnection(userId, metaStorage);
-  const matched = existing.targets.find((item) => item.id === targetId) ?? null;
+  const accounts = normalizeNotionAccounts(existing);
+  let matchedAccountId = existing.activeAccountId ?? null;
 
+  const updatedAccounts = accounts.map((acct) => {
+    const matched = acct.targets.find((item) => item.id === targetId);
+    if (matched) {
+      matchedAccountId = acct.accountId;
+      return {
+        ...acct,
+        selectedTargetId: matched.id,
+        selectedTargetTitle: matched.title,
+      };
+    }
+    return acct;
+  });
+
+  if (updatedAccounts.length > 0) {
+    const nextState = buildStateFromAccounts(updatedAccounts, matchedAccountId);
+    await persistNotionConnection(userId, nextState, metaStorage);
+    return nextState;
+  }
+
+  const matched = existing.targets.find((item) => item.id === targetId) ?? null;
   const nextState: NotionConnectionState = {
     ...existing,
     selectedTargetId: matched ? matched.id : null,
@@ -798,6 +1011,18 @@ export async function loadCachedNotionPages(
     }
   }
   const connection = await loadNotionConnection(userId, metaStorage);
+  const accounts = normalizeNotionAccounts(connection);
+  if (accounts.length > 0) {
+    return accounts.flatMap((a) =>
+      a.targets
+        .filter((t) => t.objectType === 'page')
+        .map((t) => ({
+          ...t,
+          accountId: t.accountId ?? a.accountId,
+          workspaceName: t.workspaceName ?? a.workspaceName,
+        }))
+    );
+  }
   return connection.targets.filter((t) => t.objectType === 'page');
 }
 
@@ -810,6 +1035,68 @@ export async function fetchNotionPages(
 ): Promise<NotionWorkspaceTarget[]> {
   const secretStorage = options.secretStorage ?? createNotionSecretStorage();
   const metaStorage = options.metaStorage ?? createAdaptiveStorage();
+
+  const connection = await loadNotionConnection(userId, metaStorage);
+  const accounts = normalizeNotionAccounts(connection);
+
+  if (accounts.length > 0) {
+    const perAccountPages = await Promise.all(
+      accounts.map(async (acct) => {
+        const acctToken =
+          (await secretStorage.getItem(getAccountTokenKey(userId, acct.accountId))) ??
+          (accounts.length === 1
+            ? await secretStorage.getItem(`${NOTION_TOKEN_PREFIX}${userId}`)
+            : null);
+        if (!acctToken) return [];
+        const searchRes = await notionApiRequest<Record<string, unknown>>(
+          '/search',
+          'POST',
+          acctToken,
+          {
+            filter: {
+              property: 'object',
+              value: 'page',
+            },
+            page_size: 30,
+            sort: {
+              direction: 'descending',
+              timestamp: 'last_edited_time',
+            },
+          },
+          options
+        );
+        return parseTargetsFromSearch(searchRes)
+          .filter((item) => item.objectType === 'page')
+          .map((item) => ({
+            ...item,
+            accountId: acct.accountId,
+            workspaceName: acct.workspaceName,
+          }));
+      })
+    );
+
+    const seen = new Set<string>();
+    const merged: NotionWorkspaceTarget[] = [];
+    for (const group of perAccountPages) {
+      for (const page of group) {
+        if (!seen.has(page.id)) {
+          seen.add(page.id);
+          merged.push(page);
+        }
+      }
+    }
+    merged.sort((a, b) => {
+      const ta = a.lastEditedTime ? new Date(a.lastEditedTime).getTime() : 0;
+      const tb = b.lastEditedTime ? new Date(b.lastEditedTime).getTime() : 0;
+      return tb - ta;
+    });
+
+    await metaStorage.setItem(
+      `${NOTION_PAGES_PREFIX}${userId}`,
+      JSON.stringify(merged)
+    );
+    return merged;
+  }
 
   const token = await secretStorage.getItem(`${NOTION_TOKEN_PREFIX}${userId}`);
   if (!token) {
@@ -904,15 +1191,24 @@ export async function fetchNotionPageDocument(
   options: NotionRequestOptions & {
     secretStorage?: StorageAdapter;
     metaStorage?: StorageAdapter;
+    accountId?: string;
   } = {}
 ): Promise<NotionPageDocument> {
   const secretStorage = options.secretStorage ?? createNotionSecretStorage();
   const metaStorage = options.metaStorage ?? createAdaptiveStorage();
 
-  const token = await secretStorage.getItem(`${NOTION_TOKEN_PREFIX}${userId}`);
-  if (!token) {
-    throw new Error('Notion integration is not connected yet.');
-  }
+  const accountId = await resolveAccountIdForPage(
+    userId,
+    pageId,
+    metaStorage,
+    options.accountId ?? fallbackMeta?.accountId
+  );
+  const token = await resolveNotionTokenOrThrow(
+    userId,
+    secretStorage,
+    metaStorage,
+    accountId
+  );
 
   let pageTitle = fallbackMeta?.title ?? 'Untitled Page';
   let iconEmoji = fallbackMeta?.iconEmoji ?? null;
@@ -945,8 +1241,8 @@ export async function fetchNotionPageDocument(
 
   const rawBlocks: Record<string, unknown>[] = Array.isArray(res.results)
     ? res.results.filter((item): item is Record<string, unknown> =>
-        Boolean(item && typeof item === 'object')
-      )
+      Boolean(item && typeof item === 'object')
+    )
     : [];
 
   const blocks = rawBlocks.map(parseNotionBlock);
@@ -964,6 +1260,8 @@ export async function fetchNotionPageDocument(
     blocks,
     hasMoreBlocks,
     nextCursor,
+    accountId: accountId ?? undefined,
+    workspaceName: fallbackMeta?.workspaceName,
     fetchedAt: new Date().toISOString(),
   };
 
@@ -985,7 +1283,18 @@ export async function fetchMoreNotionPageBlocks(
   if (!cursor) {
     return loadCachedNotionPageDocument(userId, pageId, metaStorage);
   }
-  const token = await resolveNotionTokenOrThrow(userId, secretStorage);
+  const accountId = await resolveAccountIdForPage(
+    userId,
+    pageId,
+    metaStorage,
+    options.accountId
+  );
+  const token = await resolveNotionTokenOrThrow(
+    userId,
+    secretStorage,
+    metaStorage,
+    accountId
+  );
 
   const query = `/blocks/${pageId}/children?page_size=50&start_cursor=${encodeURIComponent(cursor)}`;
   const res: Record<string, unknown> = await notionApiRequest<
@@ -994,8 +1303,8 @@ export async function fetchMoreNotionPageBlocks(
 
   const rawBlocks: Record<string, unknown>[] = Array.isArray(res.results)
     ? res.results.filter((item): item is Record<string, unknown> =>
-        Boolean(item && typeof item === 'object')
-      )
+      Boolean(item && typeof item === 'object')
+    )
     : [];
   const nextBlocks = rawBlocks.map(parseNotionBlock);
   await enrichShallowChildren(nextBlocks, token, options, 3);
@@ -1019,6 +1328,7 @@ export async function fetchMoreNotionPageBlocks(
 export type NotionMethodStorageOptions = NotionRequestOptions & {
   secretStorage?: StorageAdapter;
   metaStorage?: StorageAdapter;
+  accountId?: string;
 };
 
 export interface UploadNoteToNotionResult {
@@ -1047,10 +1357,10 @@ export function toNotionRichText(
   const annotations =
     format && (format.bold || format.italic || format.underline)
       ? {
-          bold: Boolean(format.bold),
-          italic: Boolean(format.italic),
-          underline: Boolean(format.underline),
-        }
+        bold: Boolean(format.bold),
+        italic: Boolean(format.italic),
+        underline: Boolean(format.underline),
+      }
       : undefined;
 
   const chunks: Record<string, unknown>[] = [];
@@ -1150,10 +1460,48 @@ export function convertNoteBlocksToNotionBlocks(
   return out;
 }
 
+async function resolveAccountIdForPage(
+  userId: string,
+  pageId: string,
+  metaStorage: StorageAdapter,
+  explicitAccountId?: string
+): Promise<string | undefined> {
+  if (explicitAccountId) return explicitAccountId;
+  const cachedDoc = await loadCachedNotionPageDocument(userId, pageId, metaStorage);
+  if (cachedDoc?.accountId) return cachedDoc.accountId;
+  const cachedPages = await loadCachedNotionPages(userId, metaStorage);
+  const matchedPage = cachedPages.find((p) => p.id === pageId);
+  if (matchedPage?.accountId) return matchedPage.accountId;
+  const conn = await loadNotionConnection(userId, metaStorage);
+  for (const acct of normalizeNotionAccounts(conn)) {
+    if (acct.targets.some((t) => t.id === pageId)) {
+      return acct.accountId;
+    }
+  }
+  return conn.activeAccountId ?? undefined;
+}
+
 async function resolveNotionTokenOrThrow(
   userId: string,
-  secretStorage: StorageAdapter
+  secretStorage: StorageAdapter,
+  metaStorage?: StorageAdapter,
+  accountId?: string
 ): Promise<string> {
+  if (accountId) {
+    const acctToken = await secretStorage.getItem(
+      getAccountTokenKey(userId, accountId)
+    );
+    if (acctToken) return acctToken;
+  }
+  if (metaStorage) {
+    const conn = await loadNotionConnection(userId, metaStorage);
+    if (conn.activeAccountId) {
+      const activeToken = await secretStorage.getItem(
+        getAccountTokenKey(userId, conn.activeAccountId)
+      );
+      if (activeToken) return activeToken;
+    }
+  }
   const token = await secretStorage.getItem(`${NOTION_TOKEN_PREFIX}${userId}`);
   if (!token) {
     throw new Error('Notion integration is not connected yet.');
@@ -1184,18 +1532,35 @@ export async function uploadNoteToNotion(
 ): Promise<UploadNoteToNotionResult> {
   const secretStorage = options.secretStorage ?? createNotionSecretStorage();
   const metaStorage = options.metaStorage ?? createAdaptiveStorage();
-  const token = await resolveNotionTokenOrThrow(userId, secretStorage);
-
   const connection = await loadNotionConnection(userId, metaStorage);
   if (!connection.connected) {
     throw new Error('Notion integration is not connected yet.');
   }
 
   const chosenId = options.targetId ?? connection.selectedTargetId;
-  const target =
-    connection.targets.find((t) => t.id === chosenId) ??
-    connection.targets[0] ??
-    null;
+  const allAccounts = normalizeNotionAccounts(connection);
+  const activeAcct =
+    allAccounts.find((a) => a.accountId === (options.accountId ?? connection.activeAccountId)) ??
+    allAccounts[0];
+  let target: NotionWorkspaceTarget | undefined =
+    activeAcct?.targets.find((t) => t.id === chosenId) ??
+    connection.targets.find((t) => t.id === chosenId);
+  if (!target) {
+    for (const acct of allAccounts) {
+      target = acct.targets.find((t) => t.id === chosenId);
+      if (target) break;
+    }
+  }
+  target = target ?? activeAcct?.targets[0] ?? connection.targets[0];
+
+  const resolvedAccountId =
+    target?.accountId ?? options.accountId ?? connection.activeAccountId ?? undefined;
+  const token = await resolveNotionTokenOrThrow(
+    userId,
+    secretStorage,
+    metaStorage,
+    resolvedAccountId
+  );
 
   if (!target) {
     throw new Error(
@@ -1296,7 +1661,18 @@ export async function updateNotionPageTitle(
 ): Promise<string> {
   const secretStorage = options.secretStorage ?? createNotionSecretStorage();
   const metaStorage = options.metaStorage ?? createAdaptiveStorage();
-  const token = await resolveNotionTokenOrThrow(userId, secretStorage);
+  const accountId = await resolveAccountIdForPage(
+    userId,
+    pageId,
+    metaStorage,
+    options.accountId
+  );
+  const token = await resolveNotionTokenOrThrow(
+    userId,
+    secretStorage,
+    metaStorage,
+    accountId
+  );
   const trimmed = newTitle.trim() || 'Untitled Page';
 
   let titlePropKey = 'title';
@@ -1371,7 +1747,18 @@ export async function toggleNotionTodoBlock(
 ): Promise<NotionRenderedBlock> {
   const secretStorage = options.secretStorage ?? createNotionSecretStorage();
   const metaStorage = options.metaStorage ?? createAdaptiveStorage();
-  const token = await resolveNotionTokenOrThrow(userId, secretStorage);
+  const accountId = await resolveAccountIdForPage(
+    userId,
+    pageId,
+    metaStorage,
+    options.accountId
+  );
+  const token = await resolveNotionTokenOrThrow(
+    userId,
+    secretStorage,
+    metaStorage,
+    accountId
+  );
 
   const res = await notionApiRequest<Record<string, unknown>>(
     `/blocks/${block.id}`,
@@ -1430,21 +1817,32 @@ export async function updateNotionBlockText(
   }
   const secretStorage = options.secretStorage ?? createNotionSecretStorage();
   const metaStorage = options.metaStorage ?? createAdaptiveStorage();
-  const token = await resolveNotionTokenOrThrow(userId, secretStorage);
+  const accountId = await resolveAccountIdForPage(
+    userId,
+    pageId,
+    metaStorage,
+    options.accountId
+  );
+  const token = await resolveNotionTokenOrThrow(
+    userId,
+    secretStorage,
+    metaStorage,
+    accountId
+  );
 
   const bodyPayload: Record<string, unknown> =
     block.type === 'to_do'
       ? {
-          to_do: {
-            rich_text: toNotionRichText(newText),
-            checked: Boolean(block.checked),
-          },
-        }
+        to_do: {
+          rich_text: toNotionRichText(newText),
+          checked: Boolean(block.checked),
+        },
+      }
       : {
-          [block.type]: {
-            rich_text: toNotionRichText(newText),
-          },
-        };
+        [block.type]: {
+          rich_text: toNotionRichText(newText),
+        },
+      };
 
   const res = await notionApiRequest<Record<string, unknown>>(
     `/blocks/${block.id}`,
@@ -1458,10 +1856,10 @@ export async function updateNotionBlockText(
     typeof res.type === 'string'
       ? parseNotionBlock(res)
       : {
-          ...block,
-          plainText: newText,
-          richText: newText ? [{ text: newText }] : [],
-        };
+        ...block,
+        plainText: newText,
+        richText: newText ? [{ text: newText }] : [],
+      };
 
   await updateCachedDocState(userId, pageId, metaStorage, (doc) => ({
     ...doc,
@@ -1481,17 +1879,28 @@ export async function appendNotionBlock(
 ): Promise<NotionRenderedBlock[]> {
   const secretStorage = options.secretStorage ?? createNotionSecretStorage();
   const metaStorage = options.metaStorage ?? createAdaptiveStorage();
-  const token = await resolveNotionTokenOrThrow(userId, secretStorage);
+  const accountId = await resolveAccountIdForPage(
+    userId,
+    pageId,
+    metaStorage,
+    options.accountId
+  );
+  const token = await resolveNotionTokenOrThrow(
+    userId,
+    secretStorage,
+    metaStorage,
+    accountId
+  );
 
   const childPayload: Record<string, unknown> =
     blockType === 'to_do'
       ? {
-          object: 'block',
-          type: 'to_do',
-          to_do: { rich_text: toNotionRichText(text), checked: false },
-        }
+        object: 'block',
+        type: 'to_do',
+        to_do: { rich_text: toNotionRichText(text), checked: false },
+      }
       : blockType === 'callout'
-      ? {
+        ? {
           object: 'block',
           type: 'callout',
           callout: {
@@ -1499,7 +1908,7 @@ export async function appendNotionBlock(
             rich_text: toNotionRichText(text),
           },
         }
-      : {
+        : {
           object: 'block',
           type: blockType,
           [blockType]: { rich_text: toNotionRichText(text) },
@@ -1515,10 +1924,10 @@ export async function appendNotionBlock(
 
   const createdBlocks = Array.isArray(res.results)
     ? res.results
-        .filter((r): r is Record<string, unknown> =>
-          Boolean(r && typeof r === 'object')
-        )
-        .map(parseNotionBlock)
+      .filter((r): r is Record<string, unknown> =>
+        Boolean(r && typeof r === 'object')
+      )
+      .map(parseNotionBlock)
     : [];
 
   if (createdBlocks.length > 0) {
@@ -1540,7 +1949,18 @@ export async function deleteNotionBlock(
 ): Promise<void> {
   const secretStorage = options.secretStorage ?? createNotionSecretStorage();
   const metaStorage = options.metaStorage ?? createAdaptiveStorage();
-  const token = await resolveNotionTokenOrThrow(userId, secretStorage);
+  const accountId = await resolveAccountIdForPage(
+    userId,
+    pageId,
+    metaStorage,
+    options.accountId
+  );
+  const token = await resolveNotionTokenOrThrow(
+    userId,
+    secretStorage,
+    metaStorage,
+    accountId
+  );
 
   await notionApiRequest<Record<string, unknown>>(
     `/blocks/${blockId}`,
@@ -1560,8 +1980,43 @@ export async function deleteNotionBlock(
 export async function disconnectNotion(
   userId: string,
   secretStorage: StorageAdapter = createNotionSecretStorage(),
-  metaStorage: StorageAdapter = createAdaptiveStorage()
+  metaStorage: StorageAdapter = createAdaptiveStorage(),
+  accountId?: string
 ): Promise<NotionConnectionState> {
+  const existing = await loadNotionConnection(userId, metaStorage);
+  const accounts = normalizeNotionAccounts(existing);
+
+  if (accountId && accounts.length > 0) {
+    const remaining = accounts.filter((a) => a.accountId !== accountId);
+    await secretStorage.removeItem(getAccountTokenKey(userId, accountId));
+    if (remaining.length > 0) {
+      const nextActive =
+        existing.activeAccountId === accountId
+          ? remaining[0].accountId
+          : existing.activeAccountId;
+      const nextState = buildStateFromAccounts(remaining, nextActive);
+      if (nextState.activeAccountId) {
+        const nextToken = await secretStorage.getItem(
+          getAccountTokenKey(userId, nextState.activeAccountId)
+        );
+        if (nextToken) {
+          await secretStorage.setItem(`${NOTION_TOKEN_PREFIX}${userId}`, nextToken);
+        }
+      }
+      await persistNotionConnection(userId, nextState, metaStorage);
+      const cachedPages = await loadCachedNotionPages(userId, metaStorage);
+      const filteredPages = cachedPages.filter((p) => p.accountId !== accountId);
+      await metaStorage.setItem(
+        `${NOTION_PAGES_PREFIX}${userId}`,
+        JSON.stringify(filteredPages)
+      );
+      return nextState;
+    }
+  }
+
+  for (const acct of accounts) {
+    await secretStorage.removeItem(getAccountTokenKey(userId, acct.accountId));
+  }
   await secretStorage.removeItem(`${NOTION_TOKEN_PREFIX}${userId}`);
   await metaStorage.removeItem(`${NOTION_META_PREFIX}${userId}`);
   await metaStorage.removeItem(`${NOTION_PAGES_PREFIX}${userId}`);

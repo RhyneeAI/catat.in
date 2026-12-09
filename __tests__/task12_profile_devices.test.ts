@@ -4,7 +4,9 @@ import { NavRoute, popRoute, pushRoute } from '../src/navigation/stackNavigation
 import {
   DeviceRecord,
   MAX_DEVICES_PER_ACCOUNT,
+  consumeExplicitManualSignInPending,
   evaluateDeviceSlotRegistration,
+  markExplicitManualSignInPending,
   registerCurrentDevice,
   replaceDeviceSlotAndRegister,
   verifyDeviceSessionStatus,
@@ -182,6 +184,66 @@ describe('Task 12: Profile Settings Hub & Max 2 Devices Enforcement', () => {
       storage,
     });
     expect(verifyRevoked.status).toBe('revoked');
+  });
+
+  test('tracks explicit manual sign-in flag and avoids unnecessary heartbeat writes', async () => {
+    const storage = createMemoryStorage();
+    expect(await consumeExplicitManualSignInPending(storage)).toBe(false);
+
+    await markExplicitManualSignInPending(true, storage);
+    expect(await consumeExplicitManualSignInPending(storage)).toBe(true);
+    // Consumed once
+    expect(await consumeExplicitManualSignInPending(storage)).toBe(false);
+
+    const updateSpy = jest.fn(async () => ({
+      data: { user: { id: 'u-hb' } },
+      error: null,
+    }));
+    let metadataDevices: DeviceRecord[] = [];
+    const mockClient = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            order: async () => ({
+              data: null,
+              error: {
+                code: 'PGRST205',
+                message:
+                  "Could not find the table 'public.user_devices' in the schema cache",
+              },
+            }),
+          }),
+        }),
+      }),
+      auth: {
+        getUser: async () => ({
+          data: {
+            user: {
+              id: 'u-hb',
+              user_metadata: { registered_devices: metadataDevices },
+            },
+          },
+          error: null,
+        }),
+        updateUser: async (payload: {
+          data: { registered_devices: DeviceRecord[] };
+        }) => {
+          metadataDevices = payload.data.registered_devices;
+          return updateSpy();
+        },
+      },
+    } as unknown as SupabaseClient;
+
+    await registerCurrentDevice('u-hb', { client: mockClient, storage });
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+
+    // Heartbeat verify right away should skip redundant write
+    const hb = await verifyDeviceSessionStatus('u-hb', {
+      client: mockClient,
+      storage,
+    });
+    expect(hb.status).toBe('active');
+    expect(updateSpy).toHaveBeenCalledTimes(1);
   });
 
   test('provides both ID and EN strings for grouped Settings hub and device limits', () => {

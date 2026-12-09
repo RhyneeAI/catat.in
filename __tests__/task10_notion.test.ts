@@ -1,4 +1,5 @@
 import {
+  MAX_NOTION_ACCOUNTS,
   appendNotionBlock,
   connectNotionWithToken,
   convertNoteBlocksToNotionBlocks,
@@ -15,6 +16,7 @@ import {
   parseNotionBlock,
   refreshNotionTargets,
   selectNotionTarget,
+  switchActiveNotionAccount,
   toggleNotionTodoBlock,
   updateNotionBlockText,
   updateNotionPageTitle,
@@ -750,5 +752,121 @@ describe('Task 10: Notion Initial Connection Setup', () => {
     expect(loadedMore?.blocks.map((b) => b.id)).toEqual(['blk-a', 'blk-b']);
     expect(loadedMore?.hasMoreBlocks).toBe(false);
     expect(loadedMore?.nextCursor).toBeNull();
+  });
+
+  test('supports up to MAX_NOTION_ACCOUNTS = 2 multi-account Notion workspaces and per-account disconnect', async () => {
+    expect(MAX_NOTION_ACCOUNTS).toBe(2);
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: async (k: string) => store.get(k) ?? null,
+      setItem: async (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: async (k: string) => {
+        store.delete(k);
+      },
+    };
+
+    const mockFetch = jest.fn(
+      async (url: string | URL | Request, init?: RequestInit) => {
+        const targetUrl = String(url);
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        const authHeader = headers.Authorization || headers.authorization || '';
+
+        const acctNum = authHeader.includes('token-one')
+          ? 1
+          : authHeader.includes('token-two')
+            ? 2
+            : 3;
+
+        if (targetUrl.endsWith('/users/me')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              id: `bot-${acctNum}`,
+              name: `Bot ${acctNum}`,
+              bot: { workspace_name: `Workspace ${acctNum}` },
+            }),
+          } as Response;
+        }
+        if (targetUrl.endsWith('/search')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              results: [
+                {
+                  id: `page-w${acctNum}`,
+                  object: 'page',
+                  last_edited_time:
+                    acctNum === 1
+                      ? '2026-12-09T10:00:00.000Z'
+                      : '2026-12-09T11:00:00.000Z',
+                  properties: {
+                    title: {
+                      type: 'title',
+                      title: [{ plain_text: `Doc From Workspace ${acctNum}` }],
+                    },
+                  },
+                },
+              ],
+            }),
+          } as Response;
+        }
+        return { ok: true, status: 200, json: async () => ({}) } as Response;
+      }
+    ) as unknown as typeof fetch;
+
+    const opts = {
+      fetchFn: mockFetch,
+      proxyUrl: null,
+      secretStorage: storage,
+      metaStorage: storage,
+    };
+
+    const state1 = await connectNotionWithToken(
+      'u7',
+      'ntn_token-one-123456789',
+      opts
+    );
+    expect(state1.accounts).toHaveLength(1);
+
+    const state2 = await connectNotionWithToken(
+      'u7',
+      'ntn_token-two-123456789',
+      opts
+    );
+    expect(state2.accounts).toHaveLength(2);
+    expect(state2.activeAccountId).toBe('bot-2');
+
+    // Connecting a 3rd distinct Notion account fails on Free Plan limit
+    await expect(
+      connectNotionWithToken('u7', 'ntn_token-three-123456789', opts)
+    ).rejects.toThrow(/2 Notion accounts/i);
+
+    // Fetch pages across both workspaces
+    const pages = await fetchNotionPages('u7', opts);
+    expect(pages).toHaveLength(2);
+    expect(pages.map((p) => p.workspaceName)).toEqual([
+      'Workspace 2',
+      'Workspace 1',
+    ]);
+
+    // Switch active account back to Workspace 1
+    const switched = await switchActiveNotionAccount('u7', 'bot-1', opts);
+    expect(switched.activeAccountId).toBe('bot-1');
+    expect(switched.workspaceName).toBe('Workspace 1');
+
+    // Disconnect only Workspace 1, leaving Workspace 2 intact
+    const afterPartialDisconnect = await disconnectNotion(
+      'u7',
+      storage,
+      storage,
+      'bot-1'
+    );
+    expect(afterPartialDisconnect.connected).toBe(true);
+    expect(afterPartialDisconnect.accounts).toHaveLength(1);
+    expect(afterPartialDisconnect.workspaceName).toBe('Workspace 2');
   });
 });

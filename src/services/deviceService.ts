@@ -5,6 +5,8 @@ export const MAX_DEVICES_PER_ACCOUNT = 2;
 
 const DEVICE_ID_STORAGE_KEY = 'catatin_device_installation_id';
 const DEVICE_REGISTERED_MARKER_PREFIX = 'catatin_device_registered_';
+const EXPLICIT_LOGIN_PENDING_KEY = 'catatin_explicit_signin_pending';
+const HEARTBEAT_WRITE_MIN_INTERVAL_MS = 120_000;
 
 export interface DeviceRecord {
   deviceId: string;
@@ -174,11 +176,11 @@ export function evaluateDeviceSlotRegistration(
     const updated = existingDevices.map((d) =>
       d.deviceId === currentDevice.deviceId
         ? {
-            ...d,
-            deviceName: currentDevice.deviceName,
-            platform: currentDevice.platform,
-            lastActiveAt: currentDevice.lastActiveAt,
-          }
+          ...d,
+          deviceName: currentDevice.deviceName,
+          platform: currentDevice.platform,
+          lastActiveAt: currentDevice.lastActiveAt,
+        }
         : d
     );
     return {
@@ -285,6 +287,28 @@ async function loadServerDevices(
   return { mode: 'table', devices: sortDevicesMostRecent(normalized) };
 }
 
+export async function markExplicitManualSignInPending(
+  pending: boolean,
+  storage: StorageAdapter = createAdaptiveStorage()
+): Promise<void> {
+  if (pending) {
+    await storage.setItem(EXPLICIT_LOGIN_PENDING_KEY, '1');
+  } else {
+    await storage.removeItem(EXPLICIT_LOGIN_PENDING_KEY);
+  }
+}
+
+export async function consumeExplicitManualSignInPending(
+  storage: StorageAdapter = createAdaptiveStorage()
+): Promise<boolean> {
+  const val = await storage.getItem(EXPLICIT_LOGIN_PENDING_KEY);
+  if (val === '1') {
+    await storage.removeItem(EXPLICIT_LOGIN_PENDING_KEY);
+    return true;
+  }
+  return false;
+}
+
 export async function markDeviceLocallyRegistered(
   userId: string,
   registered: boolean,
@@ -356,6 +380,31 @@ export async function registerCurrentDevice(
     );
     if (error) {
       throw new Error(error.message);
+    }
+
+    // Re-verify row count after upsert in case two devices logged in concurrently
+    const postCheck = await loadServerDevices(userId, client);
+    if (postCheck.devices.length > maxDevices) {
+      const oldestFirst = [...postCheck.devices].sort(
+        (a, b) =>
+          new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+      );
+      const allowedSet = new Set(
+        oldestFirst.slice(0, maxDevices).map((d) => d.deviceId)
+      );
+      if (!allowedSet.has(currentDevice.deviceId)) {
+        await client
+          .from('user_devices')
+          .delete()
+          .eq('user_id', userId)
+          .eq('device_id', currentDevice.deviceId);
+        await markDeviceLocallyRegistered(userId, false, storage);
+        return {
+          allowed: false,
+          devices: oldestFirst.slice(0, maxDevices),
+          currentDevice,
+        };
+      }
     }
   } else {
     await writeMetadataDevices(evaluation.nextDevices, client);
@@ -431,11 +480,25 @@ export async function verifyDeviceSessionStatus(
   try {
     const wasRegistered = await isDeviceLocallyMarkedRegistered(userId, storage);
     const { devices } = await loadServerDevices(userId, client);
-    const stillPresent = devices.some(
+    const existingMatch = devices.find(
       (d) => d.deviceId === currentDevice.deviceId
     );
 
-    if (stillPresent) {
+    if (existingMatch) {
+      await markDeviceLocallyRegistered(userId, true, storage);
+      const lastActiveMs = new Date(existingMatch.lastActiveAt).getTime();
+      const needsHeartbeatWrite =
+        !Number.isFinite(lastActiveMs) ||
+        Date.now() - lastActiveMs >= HEARTBEAT_WRITE_MIN_INTERVAL_MS;
+
+      if (!needsHeartbeatWrite) {
+        return {
+          status: 'active',
+          devices,
+          currentDevice,
+        };
+      }
+
       const registered = await registerCurrentDevice(userId, options);
       return {
         status: 'active',
@@ -444,7 +507,7 @@ export async function verifyDeviceSessionStatus(
       };
     }
 
-    if (wasRegistered && !stillPresent) {
+    if (wasRegistered && !existingMatch) {
       await markDeviceLocallyRegistered(userId, false, storage);
       return {
         status: 'revoked',

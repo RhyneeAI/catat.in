@@ -229,6 +229,10 @@ export interface Translations {
     notionNoTargets: string;
     notionConnectedSuccess: string;
     notionDisconnectedSuccess: string;
+    notionAddAccountBtn: string;
+    notionFreePlanLimit: string;
+    notionActiveUploadBadge: string;
+    notionSetDefaultBtn: string;
     networkSectionTitle: string;
     networkSectionDesc: string;
     offlineModeToggle: string;
@@ -508,6 +512,10 @@ export const translations: Record<AppLanguage, Translations> = {
         'Belum ada halaman Notion yang dibagikan ke integrasi ini. Bagikan minimal 1 halaman di Notion lalu tekan Muat Ulang.',
       notionConnectedSuccess: 'Workspace Notion berhasil terhubung!',
       notionDisconnectedSuccess: 'Koneksi Notion berhasil diputuskan.',
+      notionAddAccountBtn: 'Tambah Akun Notion',
+      notionFreePlanLimit: 'Maksimal 2 akun Notion terhubung (Paket Gratis)',
+      notionActiveUploadBadge: 'Utama',
+      notionSetDefaultBtn: 'Jadikan Utama',
       networkSectionTitle: 'Mode Offline & Sinkronisasi',
       networkSectionDesc: 'Deteksi koneksi aktif ke server & antrean offline',
       offlineModeToggle: 'Paksa Mode Offline',
@@ -787,6 +795,10 @@ export const translations: Record<AppLanguage, Translations> = {
         'No Notion pages shared with this integration yet. Share at least 1 page in Notion and tap Refresh.',
       notionConnectedSuccess: 'Notion workspace connected!',
       notionDisconnectedSuccess: 'Notion connection disconnected.',
+      notionAddAccountBtn: 'Add Notion Account',
+      notionFreePlanLimit: 'Maximum 2 Notion accounts connected (Free Plan)',
+      notionActiveUploadBadge: 'Default',
+      notionSetDefaultBtn: 'Set Default',
       networkSectionTitle: 'Offline Mode & Sync',
       networkSectionDesc: 'Strict server reachability probe & offline outbox queue',
       offlineModeToggle: 'Force Offline Mode',
