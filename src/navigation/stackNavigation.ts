@@ -6,7 +6,10 @@ export type NavRoute =
   | { name: 'notion' }
   | { name: 'notionPage'; page: NotionWorkspaceTarget }
   | { name: 'trash' }
-  | { name: 'profile' };
+  | { name: 'profile' }
+  | { name: 'accountSecurity' }
+  | { name: 'connectedServices' }
+  | { name: 'syncSettings' };
 
 export function isSameRoute(a: NavRoute, b: NavRoute): boolean {
   if (a.name !== b.name) {

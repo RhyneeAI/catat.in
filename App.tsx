@@ -2,6 +2,7 @@ import 'react-native-url-polyfill/auto';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   BackHandler,
   Linking,
   Modal,
@@ -13,6 +14,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import {
   Inter_400Regular,
   Inter_400Regular_Italic,
@@ -40,19 +42,32 @@ import {
   pushRoute,
   replaceTopRoute,
 } from './src/navigation/stackNavigation';
+import { AccountSecurityScreen } from './src/screens/AccountSecurityScreen';
 import { AuthScreen } from './src/screens/AuthScreen';
+import { ConnectedServicesScreen } from './src/screens/ConnectedServicesScreen';
 import { HomeNotesScreen } from './src/screens/HomeNotesScreen';
 import { NoteEditorScreen } from './src/screens/NoteEditorScreen';
 import { NotionHubScreen } from './src/screens/NotionHubScreen';
 import { NotionPageViewerScreen } from './src/screens/NotionPageViewerScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
+import { SyncSettingsScreen } from './src/screens/SyncSettingsScreen';
 import { TrashScreen } from './src/screens/TrashScreen';
 import {
+  fetchCurrentAuthStatus,
   fetchUserProfile,
   handleAuthDeepLink,
   signOutUser,
   updateRecoveredPassword,
 } from './src/services/authService';
+import {
+  DeviceRecord,
+  MAX_DEVICES_PER_ACCOUNT,
+  fetchRegisteredDevices,
+  registerCurrentDevice,
+  replaceDeviceSlotAndRegister,
+  unregisterCurrentDevice,
+  verifyDeviceSessionStatus,
+} from './src/services/deviceService';
 import {
   applyCustomNoteOrder,
   batchMoveNotesToTrash,
@@ -64,6 +79,7 @@ import {
   fetchTrashNotes,
   filterAndSplitNotes,
   formatDefaultNoteTitle,
+  formatRelativeTime,
   loadPersistedNoteOrder,
   moveNoteToTrash,
   permanentlyDeleteNote,
@@ -142,6 +158,17 @@ const MainShell: React.FC = () => {
   const [recoveryConfirm, setRecoveryConfirm] = useState('');
   const [recoverySaving, setRecoverySaving] = useState(false);
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [registeredDevices, setRegisteredDevices] = useState<DeviceRecord[]>([]);
+  const [deviceLimitCandidates, setDeviceLimitCandidates] = useState<
+    DeviceRecord[] | null
+  >(null);
+  const [replacingDeviceId, setReplacingDeviceId] = useState<string | null>(
+    null
+  );
+  const [googleConnected, setGoogleConnected] = useState<boolean>(false);
+  const [authSessionNotice, setAuthSessionNotice] = useState<string | null>(
+    null
+  );
 
   const isOnlineRef = useRef(isOnline);
   isOnlineRef.current = isOnline;
@@ -158,6 +185,8 @@ const MainShell: React.FC = () => {
   trashNotesRef.current = trashNotes;
   const categoriesRef = useRef(categories);
   categoriesRef.current = categories;
+  const kickedByDeviceNoticeRef = useRef(t.profile.kickedByDeviceLimitNotice);
+  kickedByDeviceNoticeRef.current = t.profile.kickedByDeviceLimitNotice;
 
   const push = useCallback((nextRoute: NavRoute) => {
     setNavStack((prev) => pushRoute(prev, nextRoute));
@@ -385,9 +414,23 @@ const MainShell: React.FC = () => {
     const activateSession = (uid: string, email?: string) => {
       const isInitialForUser = activeAuthUserIdRef.current !== uid;
       activeAuthUserIdRef.current = uid;
+      setAuthSessionNotice(null);
       setUserId(uid);
       if (isInitialForUser) {
         void refreshData(uid, email, true);
+        if (isOnlineRef.current && !forcedOfflineRef.current) {
+          void registerCurrentDevice(uid)
+            .then((res) => {
+              setRegisteredDevices(res.devices);
+              setDeviceLimitCandidates(res.allowed ? null : res.devices);
+            })
+            .catch(() => {
+              // Keep offline/transient sessions usable
+            });
+          void fetchCurrentAuthStatus()
+            .then((st) => setGoogleConnected(st.googleConnected))
+            .catch(() => {});
+        }
       }
     };
 
@@ -410,6 +453,9 @@ const MainShell: React.FC = () => {
           setProfile(null);
           setActiveNotes([]);
           setTrashNotes([]);
+          setRegisteredDevices([]);
+          setDeviceLimitCandidates(null);
+          setGoogleConnected(false);
           setNotionConnection(DEFAULT_NOTION_CONNECTION);
           setNotionPages([]);
           setNavStack([{ name: 'home' }]);
@@ -449,9 +495,38 @@ const MainShell: React.FC = () => {
       void processUrl(url);
     });
 
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      const activeUid = activeAuthUserIdRef.current;
+      if (
+        nextState === 'active' &&
+        activeUid &&
+        isOnlineRef.current &&
+        !forcedOfflineRef.current
+      ) {
+        void verifyDeviceSessionStatus(activeUid)
+          .then(async (res) => {
+            if (res.status === 'revoked') {
+              setAuthSessionNotice(kickedByDeviceNoticeRef.current);
+              setDeviceLimitCandidates(null);
+              await signOutUser();
+              return;
+            }
+            if (res.status === 'limit_exceeded') {
+              setRegisteredDevices(res.devices);
+              setDeviceLimitCandidates(res.devices);
+            } else if (res.status === 'active') {
+              setRegisteredDevices(res.devices);
+              setDeviceLimitCandidates(null);
+            }
+          })
+          .catch(() => {});
+      }
+    });
+
     return () => {
       listener.subscription.unsubscribe();
       linkSub.remove();
+      appStateSub.remove();
     };
   }, [refreshData]);
 
@@ -522,16 +597,21 @@ const MainShell: React.FC = () => {
           style={styles.flexOne}
         >
           <AuthScreen
+            sessionNotice={authSessionNotice}
             onAuthenticated={async () => {
               const { data } = await supabase.auth.getSession();
               if (data.session?.user) {
-                setUserId(data.session.user.id);
+                const uid = data.session.user.id;
+                setAuthSessionNotice(null);
+                setUserId(uid);
                 setNavStack([{ name: 'home' }]);
-                await refreshData(
-                  data.session.user.id,
-                  data.session.user.email,
-                  true
-                );
+                void registerCurrentDevice(uid)
+                  .then((res) => {
+                    setRegisteredDevices(res.devices);
+                    setDeviceLimitCandidates(res.allowed ? null : res.devices);
+                  })
+                  .catch(() => {});
+                await refreshData(uid, data.session.user.email, true);
               }
             }}
           />
@@ -1022,6 +1102,11 @@ const MainShell: React.FC = () => {
                 activeNotes={activeNotes}
                 trashNotes={trashNotes}
                 categories={categories}
+                activeDeviceCount={Math.max(1, registeredDevices.length)}
+                connectedServicesCount={
+                  (googleConnected ? 1 : 0) +
+                  (notionConnection.connected ? 1 : 0)
+                }
                 onBack={() => {
                   void refreshNotionSection(userId, false);
                   pop();
@@ -1030,13 +1115,60 @@ const MainShell: React.FC = () => {
                   setProfile(updated);
                   void persistLocalSnapshot(userId, { profile: updated });
                 }}
-                onSyncNow={async () => {
-                  await refreshData(userId, profile?.email);
+                onOpenAccountSecurity={() => {
+                  void fetchRegisteredDevices(userId)
+                    .then(setRegisteredDevices)
+                    .catch(() => {});
+                  push({ name: 'accountSecurity' });
                 }}
+                onOpenConnectedServices={() => push({ name: 'connectedServices' })}
+                onOpenSyncSettings={() => push({ name: 'syncSettings' })}
                 onLogout={async () => {
+                  await unregisterCurrentDevice(userId);
                   await signOutUser();
                   setUserId(null);
                   setNavStack([{ name: 'home' }]);
+                }}
+              />
+            );
+          } else if (entry.name === 'accountSecurity' && profile) {
+            content = (
+              <AccountSecurityScreen
+                profile={profile}
+                initialDevices={registeredDevices}
+                onBack={pop}
+                onProfileUpdated={(updated) => {
+                  setProfile(updated);
+                  void persistLocalSnapshot(userId, { profile: updated });
+                }}
+                onDevicesChanged={setRegisteredDevices}
+              />
+            );
+          } else if (entry.name === 'connectedServices') {
+            content = (
+              <ConnectedServicesScreen
+                userId={userId}
+                initialGoogleConnected={googleConnected}
+                initialNotionConnection={notionConnection}
+                onBack={() => {
+                  void refreshNotionSection(userId, false);
+                  pop();
+                }}
+                onGoogleStatusChanged={setGoogleConnected}
+                onNotionChanged={(conn) => {
+                  setNotionConnection(conn);
+                  if (!conn.connected) {
+                    setNotionPages([]);
+                  }
+                }}
+              />
+            );
+          } else if (entry.name === 'syncSettings') {
+            content = (
+              <SyncSettingsScreen
+                onBack={pop}
+                onSyncNow={async () => {
+                  await refreshData(userId, profile?.email);
                 }}
               />
             );
@@ -1066,6 +1198,155 @@ const MainShell: React.FC = () => {
           );
         })}
       </View>
+
+      {/* Device Limit Reached Modal (Max 2 Devices Per Account) */}
+      <Modal
+        visible={Boolean(deviceLimitCandidates && deviceLimitCandidates.length >= MAX_DEVICES_PER_ACCOUNT)}
+        transparent
+        animationType="fade"
+      >
+        <View style={styles.recoveryBackdrop}>
+          <View
+            style={[
+              styles.recoveryCard,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            <View style={styles.deviceModalHeaderRow}>
+              <View
+                style={[
+                  styles.deviceModalIconWrap,
+                  { backgroundColor: theme.colors.dangerSurface },
+                ]}
+              >
+                <Feather
+                  name="smartphone"
+                  size={20}
+                  color={theme.colors.danger}
+                />
+              </View>
+              <Text
+                style={[
+                  styles.recoveryTitle,
+                  { color: theme.colors.textPrimary, flex: 1, marginBottom: 0 },
+                ]}
+              >
+                {t.profile.deviceLimitModalTitle}
+              </Text>
+            </View>
+            <Text
+              style={[
+                styles.recoverySubtitle,
+                { color: theme.colors.textSecondary, marginTop: 8 },
+              ]}
+            >
+              {t.profile.deviceLimitModalDesc}
+            </Text>
+
+            <View style={styles.deviceCandidateList}>
+              {(deviceLimitCandidates ?? []).map((dev) => {
+                const isReplacing = replacingDeviceId === dev.deviceId;
+                return (
+                  <View
+                    key={dev.deviceId}
+                    style={[
+                      styles.deviceCandidateRow,
+                      {
+                        backgroundColor: theme.colors.surfaceMuted,
+                        borderColor: theme.colors.border,
+                      },
+                    ]}
+                  >
+                    <View style={{ flex: 1, marginRight: 8 }}>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.deviceCandidateName,
+                          { color: theme.colors.textPrimary },
+                        ]}
+                      >
+                        {dev.deviceName}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.deviceCandidateMeta,
+                          { color: theme.colors.textMuted },
+                        ]}
+                      >
+                        {`${dev.platform.toUpperCase()} · ${formatRelativeTime(
+                          dev.lastActiveAt,
+                          new Date(),
+                          language
+                        )}`}
+                      </Text>
+                    </View>
+                    <Pressable
+                      disabled={Boolean(replacingDeviceId)}
+                      onPress={async () => {
+                        if (!userId || replacingDeviceId) return;
+                        setReplacingDeviceId(dev.deviceId);
+                        try {
+                          const next = await replaceDeviceSlotAndRegister(
+                            userId,
+                            dev.deviceId
+                          );
+                          setRegisteredDevices(next.devices);
+                          setDeviceLimitCandidates(
+                            next.allowed ? null : next.devices
+                          );
+                        } finally {
+                          setReplacingDeviceId(null);
+                        }
+                      }}
+                      style={[
+                        styles.replaceDeviceBtn,
+                        {
+                          backgroundColor: theme.colors.primary,
+                          opacity: isReplacing ? 0.7 : 1,
+                        },
+                      ]}
+                    >
+                      {isReplacing ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Text style={styles.replaceDeviceBtnText}>
+                          {t.profile.replaceDeviceBtn}
+                        </Text>
+                      )}
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </View>
+
+            <Pressable
+              disabled={Boolean(replacingDeviceId)}
+              onPress={async () => {
+                setDeviceLimitCandidates(null);
+                await signOutUser();
+                setUserId(null);
+                setNavStack([{ name: 'home' }]);
+              }}
+              style={[
+                styles.deviceModalSignOutBtn,
+                { backgroundColor: theme.colors.dangerSurface },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.deviceModalSignOutText,
+                  { color: theme.colors.danger },
+                ]}
+              >
+                {t.profile.logout}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
 
       {/* Password Recovery Modal opened via Supabase email reset link */}
       <Modal
@@ -1304,6 +1585,59 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   recoveryBtnText: {
+    fontSize: 13,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  deviceModalHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  deviceModalIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deviceCandidateList: {
+    gap: 8,
+    marginBottom: 14,
+  },
+  deviceCandidateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  deviceCandidateName: {
+    fontSize: 13,
+    fontFamily: FONT_FAMILIES.bold,
+    marginBottom: 2,
+  },
+  deviceCandidateMeta: {
+    fontSize: 11,
+    fontFamily: FONT_FAMILIES.regular,
+  },
+  replaceDeviceBtn: {
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 9,
+    minWidth: 94,
+    alignItems: 'center',
+  },
+  replaceDeviceBtnText: {
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  deviceModalSignOutBtn: {
+    paddingVertical: 10,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  deviceModalSignOutText: {
     fontSize: 13,
     fontFamily: FONT_FAMILIES.bold,
   },

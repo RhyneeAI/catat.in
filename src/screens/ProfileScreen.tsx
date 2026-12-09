@@ -1,11 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  AppState,
   Image,
-  Linking,
   Modal,
-  Platform,
   ScrollView,
   StyleSheet,
   Switch,
@@ -13,34 +10,16 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Feather, FontAwesome5 } from '@expo/vector-icons';
+import { Feather } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { DismissibleModalBackdrop } from '../components/DismissibleModalBackdrop';
-import { GoogleLogo } from '../components/GoogleLogo';
-import { NotionLogo } from '../components/NotionLogo';
 import { ScalePressable } from '../components/ScalePressable';
 import { useLanguage } from '../context/LanguageContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useTheme } from '../context/ThemeContext';
-import {
-  fetchCurrentAuthStatus,
-  getAuthRedirectUrl,
-  launchOAuthFlow,
-  linkGoogleAccount,
-  requestEmailChange,
-  updateRecoveredPassword,
-  verifyEmailChangeOtp,
-} from '../services/authService';
+import { MAX_DEVICES_PER_ACCOUNT } from '../services/deviceService';
 import { decodeBase64ToUint8Array } from '../services/notesService';
-import {
-  DEFAULT_NOTION_CONNECTION,
-  NotionConnectionState,
-  connectNotionWithToken,
-  disconnectNotion,
-  loadNotionConnection,
-  refreshNotionTargets,
-} from '../services/notionService';
 import {
   MAX_USERNAME_LENGTH,
   clampUsername,
@@ -59,9 +38,13 @@ interface ProfileScreenProps {
   activeNotes: Note[];
   trashNotes: Note[];
   categories: Category[];
+  activeDeviceCount?: number;
+  connectedServicesCount?: number;
   onBack: () => void;
   onProfileUpdated: (updated: UserProfile) => void;
-  onSyncNow?: () => Promise<void>;
+  onOpenAccountSecurity: () => void;
+  onOpenConnectedServices: () => void;
+  onOpenSyncSettings: () => void;
   onLogout: () => Promise<void>;
 }
 
@@ -70,9 +53,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   activeNotes,
   trashNotes,
   categories,
+  activeDeviceCount = 1,
+  connectedServicesCount = 0,
   onBack,
   onProfileUpdated,
-  onSyncNow,
+  onOpenAccountSecurity,
+  onOpenConnectedServices,
+  onOpenSyncSettings,
   onLogout,
 }) => {
   const { theme, mode, toggleTheme } = useTheme();
@@ -82,12 +69,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     status: networkStatus,
     forcedOffline,
     pendingSyncCount,
-    isSyncing,
-    lastSyncedAt,
-    lastLatencyMs,
-    setForcedOffline,
-    checkNow,
   } = useNetwork();
+
   const [fullName, setFullName] = useState(
     clampUsername(profile.full_name || '')
   );
@@ -102,111 +85,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [greetingIndex] = useState(() => Math.floor(Math.random() * 5));
 
-  const [currentEmail, setCurrentEmail] = useState(profile.email || '');
-  const [pendingNewEmail, setPendingNewEmail] = useState<string | null>(null);
-  const [googleConnected, setGoogleConnected] = useState(false);
-  const [loadingGoogleStatus, setLoadingGoogleStatus] = useState(true);
-  const [checkingEmailStatus, setCheckingEmailStatus] = useState(false);
-  const [isEditingEmail, setIsEditingEmail] = useState(false);
-  const [newEmailInput, setNewEmailInput] = useState('');
-  const [otpInput, setOtpInput] = useState('');
-  const [showOtpEntry, setShowOtpEntry] = useState(false);
-  const [emailSaving, setEmailSaving] = useState(false);
-  const [emailNotice, setEmailNotice] = useState<{
-    text: string;
-    isError?: boolean;
-  } | null>(null);
-  const [linkingGoogle, setLinkingGoogle] = useState(false);
-  const [isEditingPassword, setIsEditingPassword] = useState(false);
-  const [newPasswordInput, setNewPasswordInput] = useState('');
-  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
-  const [savingPassword, setSavingPassword] = useState(false);
-  const [passwordNotice, setPasswordNotice] = useState<{
-    text: string;
-    isError?: boolean;
-  } | null>(null);
-  const [notionState, setNotionState] = useState<NotionConnectionState>(
-    DEFAULT_NOTION_CONNECTION
-  );
-  const [notionTokenInput, setNotionTokenInput] = useState('');
-  const [showNotionToken, setShowNotionToken] = useState(false);
-  const [notionBusy, setNotionBusy] = useState(false);
-  const [notionNotice, setNotionNotice] = useState<{
-    text: string;
-    isError?: boolean;
-  } | null>(null);
+  useEffect(() => {
+    setFullName(clampUsername(profile.full_name || ''));
+    setAvatarUrl(profile.avatar_url || null);
+  }, [profile.avatar_url, profile.full_name]);
 
-  const profileRef = useRef(profile);
-  profileRef.current = profile;
-  const onProfileUpdatedRef = useRef(onProfileUpdated);
-  onProfileUpdatedRef.current = onProfileUpdated;
-  const pendingNewEmailRef = useRef<string | null>(pendingNewEmail);
-  pendingNewEmailRef.current = pendingNewEmail;
-
+  const currentEmail = profile.email || '';
   const stats = computeUserNoteStats(activeNotes, trashNotes, categories);
   const initials = getInitials(fullName || currentEmail);
-
-  const fetchAuthStatusInternal = useCallback(
-    async (opts?: { showGoogleSpinner?: boolean; reportEmailCheck?: boolean }) => {
-      if (opts?.showGoogleSpinner) {
-        setLoadingGoogleStatus(true);
-      }
-      if (opts?.reportEmailCheck) {
-        setCheckingEmailStatus(true);
-      }
-      try {
-        const status = await fetchCurrentAuthStatus();
-        const hadPendingEmail = Boolean(pendingNewEmailRef.current);
-        setGoogleConnected(status.googleConnected);
-        setPendingNewEmail(status.pendingNewEmail);
-
-        if (opts?.reportEmailCheck) {
-          setEmailNotice({
-            text: status.pendingNewEmail
-              ? t.profile.stillPendingVerification
-              : t.profile.emailVerifiedSuccess,
-            isError: false,
-          });
-        } else if (hadPendingEmail && !status.pendingNewEmail) {
-          setEmailNotice({
-            text: t.profile.emailVerifiedSuccess,
-            isError: false,
-          });
-        }
-
-        if (status.email) {
-          setCurrentEmail(status.email);
-          if (status.email !== profileRef.current.email) {
-            onProfileUpdatedRef.current({
-              ...profileRef.current,
-              email: status.email,
-            });
-          }
-        }
-      } catch {
-        // Ignore transient offline errors when checking identity metadata
-      } finally {
-        if (opts?.showGoogleSpinner) {
-          setLoadingGoogleStatus(false);
-        }
-        if (opts?.reportEmailCheck) {
-          setCheckingEmailStatus(false);
-        }
-      }
-    },
-    [t.profile.emailVerifiedSuccess, t.profile.stillPendingVerification]
-  );
-
-  useEffect(() => {
-    void fetchAuthStatusInternal({ showGoogleSpinner: true });
-    void loadNotionConnection(profile.id).then(setNotionState);
-    const sub = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') {
-        void fetchAuthStatusInternal();
-      }
-    });
-    return () => sub.remove();
-  }, [profile.id, fetchAuthStatusInternal]);
 
   const handleAutoSaveName = async () => {
     setIsEditingName(false);
@@ -231,180 +117,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         );
       } finally {
         setSavingName(false);
-      }
-    });
-  };
-
-  const handleRequestEmailChange = async () => {
-    if (emailSaving) return;
-    const trimmed = newEmailInput.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-      setEmailNotice({ text: t.profile.invalidEmailError, isError: true });
-      return;
-    }
-    if (currentEmail && trimmed === currentEmail.trim().toLowerCase()) {
-      setEmailNotice({ text: t.profile.sameEmailError, isError: true });
-      return;
-    }
-    await singleFlight.run('request-email-change', async () => {
-      setEmailSaving(true);
-      setEmailNotice(null);
-      try {
-        await requestEmailChange(trimmed, currentEmail);
-        setPendingNewEmail(trimmed);
-        setIsEditingEmail(false);
-        setNewEmailInput('');
-        setOtpInput('');
-        setEmailNotice({ text: t.profile.emailChangeSent, isError: false });
-      } catch (err: unknown) {
-        setEmailNotice({
-          text: err instanceof Error ? err.message : 'Failed to request email change.',
-          isError: true,
-        });
-      } finally {
-        setEmailSaving(false);
-      }
-    });
-  };
-
-  const handleVerifyEmailOtp = async () => {
-    if (!pendingNewEmail || emailSaving) return;
-    await singleFlight.run('verify-email-otp', async () => {
-      setEmailSaving(true);
-      setEmailNotice(null);
-      try {
-        await verifyEmailChangeOtp(pendingNewEmail, otpInput);
-        const refreshedEmail = pendingNewEmail;
-        setPendingNewEmail(null);
-        setOtpInput('');
-        setCurrentEmail(refreshedEmail);
-        onProfileUpdated({ ...profile, email: refreshedEmail });
-        setEmailNotice({ text: t.profile.emailVerifiedSuccess, isError: false });
-        await fetchAuthStatusInternal();
-      } catch (err: unknown) {
-        setEmailNotice({
-          text: err instanceof Error ? err.message : 'Invalid verification code.',
-          isError: true,
-        });
-      } finally {
-        setEmailSaving(false);
-      }
-    });
-  };
-
-  const handleConnectGoogle = async () => {
-    if (linkingGoogle) return;
-    await singleFlight.run('connect-google', async () => {
-      setLinkingGoogle(true);
-      setEmailNotice(null);
-      try {
-        const initialUrl =
-          Platform.OS === 'web'
-            ? undefined
-            : (await Linking.getInitialURL().catch(() => null)) ?? undefined;
-        const redirectTo = getAuthRedirectUrl(initialUrl);
-        const data = await linkGoogleAccount(redirectTo);
-        if (data?.url) {
-          await launchOAuthFlow(data.url, redirectTo);
-        }
-        await fetchAuthStatusInternal({ showGoogleSpinner: false });
-      } catch (err: unknown) {
-        setEmailNotice({
-          text: err instanceof Error ? err.message : 'Failed to connect Google account.',
-          isError: true,
-        });
-      } finally {
-        setLinkingGoogle(false);
-      }
-    });
-  };
-
-  const handleUpdatePassword = async () => {
-    if (savingPassword) return;
-    await singleFlight.run('update-password', async () => {
-      setPasswordNotice(null);
-      setSavingPassword(true);
-      try {
-        await updateRecoveredPassword(newPasswordInput, confirmPasswordInput);
-        setNewPasswordInput('');
-        setConfirmPasswordInput('');
-        setIsEditingPassword(false);
-        setPasswordNotice({
-          text: t.profile.profileSaved,
-          isError: false,
-        });
-      } catch (err: unknown) {
-        setPasswordNotice({
-          text:
-            err instanceof Error ? err.message : 'Failed to update password.',
-          isError: true,
-        });
-      } finally {
-        setSavingPassword(false);
-      }
-    });
-  };
-
-  const handleConnectNotion = async () => {
-    if (notionBusy) return;
-    await singleFlight.run('connect-notion', async () => {
-      setNotionNotice(null);
-      setNotionBusy(true);
-      try {
-        const next = await connectNotionWithToken(profile.id, notionTokenInput);
-        setNotionState(next);
-        setNotionTokenInput('');
-        setNotionNotice({
-          text: t.profile.notionConnectedSuccess,
-          isError: false,
-        });
-      } catch (err: unknown) {
-        setNotionNotice({
-          text:
-            err instanceof Error ? err.message : 'Failed to connect Notion.',
-          isError: true,
-        });
-      } finally {
-        setNotionBusy(false);
-      }
-    });
-  };
-
-  const handleRefreshNotionTargets = async () => {
-    if (notionBusy) return;
-    await singleFlight.run('refresh-notion', async () => {
-      setNotionNotice(null);
-      setNotionBusy(true);
-      try {
-        const next = await refreshNotionTargets(profile.id);
-        setNotionState(next);
-      } catch (err: unknown) {
-        setNotionNotice({
-          text:
-            err instanceof Error
-              ? err.message
-              : 'Failed to refresh Notion pages.',
-          isError: true,
-        });
-      } finally {
-        setNotionBusy(false);
-      }
-    });
-  };
-
-  const handleDisconnectNotion = async () => {
-    if (notionBusy) return;
-    await singleFlight.run('disconnect-notion', async () => {
-      setNotionBusy(true);
-      try {
-        const cleared = await disconnectNotion(profile.id);
-        setNotionState(cleared);
-        setNotionNotice({
-          text: t.profile.notionDisconnectedSuccess,
-          isError: false,
-        });
-      } finally {
-        setNotionBusy(false);
       }
     });
   };
@@ -469,8 +181,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     });
   };
 
+  const syncStatusLabel = forcedOffline
+    ? t.home.statusOffline
+    : networkStatus === 'checking'
+      ? t.home.statusChecking
+      : networkStatus === 'online'
+        ? t.home.statusOnline
+        : t.home.statusOffline;
+
+  const isSyncHealthy = !forcedOffline && networkStatus === 'online';
+
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+    <View
+      style={[styles.container, { backgroundColor: theme.colors.background }]}
+    >
       {/* Top App Bar with Logout on the Right */}
       <View
         style={[
@@ -482,7 +206,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         ]}
       >
         <ScalePressable onPress={onBack} style={styles.backBtn}>
-          <Feather name="chevron-left" size={24} color={theme.colors.textPrimary} />
+          <Feather
+            name="chevron-left"
+            size={24}
+            color={theme.colors.textPrimary}
+          />
         </ScalePressable>
         <Text style={[styles.topBarTitle, { color: theme.colors.textPrimary }]}>
           {t.profile.title}
@@ -505,7 +233,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* Hero Profile Card with Editable Avatar + Inline Pencil Name Edit */}
         <Animated.View
-          entering={FadeInDown.duration(260)}
+          entering={FadeInDown.duration(240)}
           style={[
             styles.profileCard,
             {
@@ -587,9 +315,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 </ScalePressable>
               </View>
               <Text
-                style={[styles.usernameLimitText, { color: theme.colors.textMuted }]}
+                style={[
+                  styles.usernameLimitText,
+                  { color: theme.colors.textMuted },
+                ]}
               >
-                {t.profile.usernameLimitHint} ({fullName.length}/{MAX_USERNAME_LENGTH})
+                {t.profile.usernameLimitHint} ({fullName.length}/
+                {MAX_USERNAME_LENGTH})
               </Text>
             </View>
           ) : (
@@ -643,7 +375,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             >
               {
                 t.profile.greetingMessages[
-                greetingIndex % t.profile.greetingMessages.length
+                  greetingIndex % t.profile.greetingMessages.length
                 ]
               }
             </Text>
@@ -661,9 +393,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           ) : null}
         </Animated.View>
 
-        {/* Simplified 2-Card Statistics: Catatan Aktif & Di Sampah */}
+        {/* Simplified 2-Card Statistics: Active Notes & In Trash */}
         <Animated.View
-          entering={FadeInDown.delay(60).duration(260)}
+          entering={FadeInDown.delay(45).duration(240)}
           style={styles.statsRow}
         >
           <View
@@ -701,1118 +433,374 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </View>
         </Animated.View>
 
-        {/* Email Change & Re-Verification Card */}
-        <Animated.View
-          entering={FadeInDown.delay(90).duration(260)}
-          style={[
-            styles.sectionCard,
-            {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
-            },
-          ]}
-        >
-          <View style={styles.accountSectionHeader}>
-            <Text
-              style={[
-                styles.sectionTitle,
-                { color: theme.colors.textPrimary, marginBottom: 0 },
-              ]}
-            >
-              {t.profile.emailSectionTitle}
-            </Text>
-            {!isEditingEmail ? (
-              <ScalePressable
-                onPress={() => {
-                  setIsEditingEmail(true);
-                  setEmailNotice(null);
-                }}
-                style={[
-                  styles.changeEmailBtn,
-                  { backgroundColor: theme.colors.primaryHighlight },
-                ]}
-              >
-                <Feather
-                  name="mail"
-                  size={12}
-                  color={theme.colors.primaryDeep}
-                  style={{ marginRight: 5 }}
-                />
-                <Text
-                  style={[
-                    styles.changeEmailBtnText,
-                    { color: theme.colors.primaryDeep },
-                  ]}
-                >
-                  {t.profile.changeEmailBtn}
-                </Text>
-              </ScalePressable>
-            ) : null}
-          </View>
-
+        {/* Group 1: Quick Preferences (Language & Theme) */}
+        <Animated.View entering={FadeInDown.delay(75).duration(240)}>
           <Text
             style={[
-              styles.accountSubLabel,
+              styles.groupHeaderLabel,
               { color: theme.colors.textMuted },
             ]}
           >
-            {t.profile.currentEmail}
+            {t.profile.menuPrefsSection}
           </Text>
-          <Text
-            style={[styles.accountEmailValue, { color: theme.colors.textPrimary }]}
+          <View
+            style={[
+              styles.groupedCard,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              },
+            ]}
           >
-            {currentEmail || 'user@catat.in'}
-          </Text>
-
-          {isEditingEmail ? (
-            <View style={styles.emailEditBox}>
-              <TextInput
-                value={newEmailInput}
-                onChangeText={setNewEmailInput}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                placeholder={t.profile.newEmailPlaceholder}
-                placeholderTextColor={theme.colors.textMuted}
-                style={[
-                  styles.emailInput,
-                  {
-                    backgroundColor: theme.colors.surfaceMuted,
-                    borderColor: theme.colors.border,
-                    color: theme.colors.textPrimary,
-                  },
-                ]}
-              />
-              <View style={styles.emailActionRow}>
-                <ScalePressable
-                  onPress={() => {
-                    if (!emailSaving) {
-                      setIsEditingEmail(false);
-                      setNewEmailInput('');
-                    }
-                  }}
-                  style={[
-                    styles.emailSecondaryBtn,
-                    { backgroundColor: theme.colors.surfaceMuted },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.emailSecondaryText,
-                      { color: theme.colors.textSecondary },
-                    ]}
-                  >
-                    {t.common.cancel}
-                  </Text>
-                </ScalePressable>
-                <ScalePressable
-                  disabled={emailSaving}
-                  onPress={handleRequestEmailChange}
-                  style={[
-                    styles.emailPrimaryBtn,
-                    {
-                      backgroundColor: theme.colors.primary,
-                      opacity: emailSaving ? 0.7 : 1,
-                    },
-                  ]}
-                >
-                  {emailSaving ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.emailPrimaryText}>
-                      {t.profile.sendVerificationBtn}
-                    </Text>
-                  )}
-                </ScalePressable>
-              </View>
-            </View>
-          ) : null}
-
-          {pendingNewEmail ? (
-            <View
-              style={[
-                styles.pendingVerifyBox,
-                {
-                  backgroundColor: theme.colors.calloutBackground,
-                  borderColor: theme.colors.border,
-                },
-              ]}
-            >
-              <View style={styles.pendingVerifyHeader}>
-                <Feather
-                  name="shield"
-                  size={14}
-                  color={theme.colors.primaryDeep}
-                  style={{ marginRight: 6 }}
-                />
-                <Text
-                  style={[
-                    styles.pendingVerifyTitle,
-                    { color: theme.colors.primaryDeep },
-                  ]}
-                >
-                  {t.profile.pendingVerificationTitle}: {pendingNewEmail}
-                </Text>
-              </View>
-              <Text
-                style={[
-                  styles.pendingVerifyDesc,
-                  { color: theme.colors.textSecondary },
-                ]}
-              >
-                {t.profile.pendingVerificationDesc}
-              </Text>
-
-              <ScalePressable
-                disabled={checkingEmailStatus}
-                onPress={() =>
-                  void singleFlight.run('check-email-status', () =>
-                    fetchAuthStatusInternal({ reportEmailCheck: true })
-                  )
-                }
-                style={[
-                  styles.primaryCheckStatusBtn,
-                  {
-                    backgroundColor: theme.colors.primary,
-                    opacity: checkingEmailStatus ? 0.7 : 1,
-                  },
-                ]}
-              >
-                {checkingEmailStatus ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <>
-                    <Feather
-                      name="refresh-cw"
-                      size={13}
-                      color="#FFFFFF"
-                      style={{ marginRight: 6 }}
-                    />
-                    <Text style={styles.primaryCheckStatusText}>
-                      {t.profile.refreshStatusBtn}
-                    </Text>
-                  </>
-                )}
-              </ScalePressable>
-
-              <ScalePressable
-                onPress={() => setShowOtpEntry((prev) => !prev)}
-                style={styles.refreshStatusLink}
-              >
-                <Text
-                  style={[
-                    styles.refreshStatusText,
-                    { color: theme.colors.primaryDeep },
-                  ]}
-                >
-                  {t.profile.showOtpToggle}
-                </Text>
-              </ScalePressable>
-
-              {showOtpEntry ? (
-                <View style={[styles.otpRow, { marginTop: 10 }]}>
-                  <TextInput
-                    value={otpInput}
-                    onChangeText={setOtpInput}
-                    keyboardType="number-pad"
-                    maxLength={8}
-                    placeholder={t.profile.otpPlaceholder}
-                    placeholderTextColor={theme.colors.textMuted}
-                    style={[
-                      styles.otpInput,
-                      {
-                        backgroundColor: theme.colors.surface,
-                        borderColor: theme.colors.border,
-                        color: theme.colors.textPrimary,
-                      },
-                    ]}
-                  />
-                  <ScalePressable
-                    disabled={emailSaving || otpInput.trim().length < 6}
-                    onPress={handleVerifyEmailOtp}
-                    style={[
-                      styles.verifyOtpBtn,
-                      {
-                        backgroundColor: theme.colors.primaryDeep,
-                        opacity:
-                          emailSaving || otpInput.trim().length < 6 ? 0.6 : 1,
-                      },
-                    ]}
-                  >
-                    <Text style={styles.verifyOtpBtnText}>
-                      {t.profile.verifyOtpBtn}
-                    </Text>
-                  </ScalePressable>
-                </View>
-              ) : null}
-            </View>
-          ) : null}
-
-          {emailNotice ? (
-            <Text
-              style={[
-                styles.emailNoticeText,
-                {
-                  color: emailNotice.isError
-                    ? theme.colors.danger
-                    : theme.colors.primaryDeep,
-                },
-              ]}
-            >
-              {emailNotice.text}
-            </Text>
-          ) : null}
-        </Animated.View>
-
-        {/* Google Connection Status Card */}
-        <Animated.View
-          entering={FadeInDown.delay(100).duration(260)}
-          style={[
-            styles.sectionCard,
-            {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
-            },
-          ]}
-        >
-          <View style={styles.googleRow}>
-            <View style={{ marginRight: 10 }}>
-              <GoogleLogo size={36} withBadge />
-            </View>
-            <View style={{ flex: 1, marginRight: 10 }}>
-              <Text
-                style={[
-                  styles.sectionTitle,
-                  { color: theme.colors.textPrimary, marginBottom: 2 },
-                ]}
-              >
-                {t.profile.googleSectionTitle}
-              </Text>
-              <Text
-                style={{
-                  fontSize: 12,
-                  fontFamily: FONT_FAMILIES.regular,
-                  color: theme.colors.textMuted,
-                }}
-              >
-                {t.profile.googleSectionDesc}
-              </Text>
-            </View>
-            {loadingGoogleStatus ? (
-              <ActivityIndicator size="small" color={theme.colors.primary} />
-            ) : (
-              <View
-                style={[
-                  styles.googleStatusBadge,
-                  {
-                    backgroundColor: googleConnected
-                      ? mode === 'dark'
-                        ? 'rgba(34, 197, 94, 0.18)'
-                        : '#DCFCE7'
-                      : theme.colors.surfaceMuted,
-                    borderColor: googleConnected
-                      ? '#22C55E'
-                      : theme.colors.border,
-                  },
-                ]}
-              >
+            {/* Language Switch Row */}
+            <View style={styles.preferenceRow}>
+              <View style={styles.rowLeftIconText}>
                 <View
                   style={[
-                    styles.googleStatusDot,
-                    {
-                      backgroundColor: googleConnected
-                        ? '#16A34A'
-                        : theme.colors.textMuted,
-                    },
-                  ]}
-                />
-                <Text
-                  style={[
-                    styles.googleStatusText,
-                    {
-                      color: googleConnected
-                        ? mode === 'dark'
-                          ? '#86EFAC'
-                          : '#15803D'
-                        : theme.colors.textSecondary,
-                    },
+                    styles.menuIconWrap,
+                    { backgroundColor: theme.colors.calloutBackground },
                   ]}
                 >
-                  {googleConnected
-                    ? t.profile.googleConnected
-                    : t.profile.googleNotConnected}
-                </Text>
-              </View>
-            )}
-          </View>
-
-          {!loadingGoogleStatus && !googleConnected ? (
-            <ScalePressable
-              onPress={handleConnectGoogle}
-              style={[
-                styles.connectGoogleBtn,
-                {
-                  borderColor: theme.colors.border,
-                  backgroundColor: theme.colors.surfaceMuted,
-                  opacity: linkingGoogle ? 0.65 : 1,
-                },
-              ]}
-            >
-              {linkingGoogle ? (
-                <ActivityIndicator size="small" color={theme.colors.primary} />
-              ) : (
-                <>
                   <Feather
-                    name="link"
-                    size={13}
+                    name="globe"
+                    size={16}
                     color={theme.colors.primaryDeep}
-                    style={{ marginRight: 6 }}
                   />
+                </View>
+                <View style={{ flex: 1 }}>
                   <Text
                     style={[
-                      styles.connectGoogleText,
-                      { color: theme.colors.primaryDeep },
+                      styles.rowTitle,
+                      { color: theme.colors.textPrimary },
                     ]}
                   >
-                    {t.profile.googleConnectBtn}
+                    {t.profile.languageTitle}
                   </Text>
-                </>
-              )}
-            </ScalePressable>
-          ) : null}
-        </Animated.View>
-
-        {/* Notion Integration Connection Setup Card */}
-        <Animated.View
-          entering={FadeInDown.delay(103).duration(260)}
-          style={[
-            styles.sectionCard,
-            {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
-            },
-          ]}
-        >
-          <View style={styles.googleRow}>
-            <View style={{ marginRight: 10 }}>
-              <NotionLogo size={36} />
-            </View>
-            <View style={{ flex: 1, marginRight: 10 }}>
-              <Text
+                  <Text
+                    style={[styles.rowSub, { color: theme.colors.textMuted }]}
+                  >
+                    {t.profile.languageDesc}
+                  </Text>
+                </View>
+              </View>
+              <View
                 style={[
-                  styles.sectionTitle,
-                  { color: theme.colors.textPrimary, marginBottom: 2 },
+                  styles.langSwitchContainer,
+                  { backgroundColor: theme.colors.surfaceMuted },
                 ]}
               >
-                {t.profile.notionSectionTitle}
-              </Text>
-              <Text
-                style={{
-                  fontSize: 12,
-                  fontFamily: FONT_FAMILIES.regular,
-                  color: theme.colors.textMuted,
-                }}
-              >
-                {t.profile.notionSectionDesc}
-              </Text>
+                <ScalePressable
+                  onPress={() => setLanguage('id')}
+                  style={[
+                    styles.langBtn,
+                    language === 'id' && { backgroundColor: theme.colors.primary },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.langBtnText,
+                      {
+                        color:
+                          language === 'id'
+                            ? '#FFFFFF'
+                            : theme.colors.textSecondary,
+                      },
+                    ]}
+                  >
+                    ID
+                  </Text>
+                </ScalePressable>
+                <ScalePressable
+                  onPress={() => setLanguage('en')}
+                  style={[
+                    styles.langBtn,
+                    language === 'en' && { backgroundColor: theme.colors.primary },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.langBtnText,
+                      {
+                        color:
+                          language === 'en'
+                            ? '#FFFFFF'
+                            : theme.colors.textSecondary,
+                      },
+                    ]}
+                  >
+                    EN
+                  </Text>
+                </ScalePressable>
+              </View>
             </View>
+
             <View
               style={[
-                styles.googleStatusBadge,
-                {
-                  backgroundColor: notionState.connected
-                    ? mode === 'dark'
-                      ? 'rgba(34, 197, 94, 0.18)'
-                      : '#DCFCE7'
-                    : theme.colors.surfaceMuted,
-                  borderColor: notionState.connected
-                    ? '#22C55E'
-                    : theme.colors.border,
-                },
+                styles.divider,
+                { backgroundColor: theme.colors.border },
               ]}
+            />
+
+            {/* Dark Mode Toggle Row */}
+            <View style={styles.preferenceRow}>
+              <View style={styles.rowLeftIconText}>
+                <View
+                  style={[
+                    styles.menuIconWrap,
+                    { backgroundColor: theme.colors.calloutBackground },
+                  ]}
+                >
+                  <Feather
+                    name={mode === 'dark' ? 'moon' : 'sun'}
+                    size={16}
+                    color={theme.colors.primaryDeep}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={[
+                      styles.rowTitle,
+                      { color: theme.colors.textPrimary },
+                    ]}
+                  >
+                    {t.profile.darkMode}
+                  </Text>
+                  <Text
+                    style={[styles.rowSub, { color: theme.colors.textMuted }]}
+                  >
+                    {t.profile.activeThemePrefix}{' '}
+                    {mode === 'dark' ? 'Dark Slate' : 'Light Ice'}
+                  </Text>
+                </View>
+              </View>
+              <Switch
+                value={mode === 'dark'}
+                onValueChange={() => toggleTheme()}
+                trackColor={{
+                  false: theme.colors.chipBackground,
+                  true: theme.colors.primary,
+                }}
+              />
+            </View>
+          </View>
+        </Animated.View>
+
+        {/* Group 2: Navigation Hub to Sub-screens */}
+        <Animated.View entering={FadeInDown.delay(105).duration(240)}>
+          <Text
+            style={[
+              styles.groupHeaderLabel,
+              { color: theme.colors.textMuted },
+            ]}
+          >
+            {t.profile.menuSettingsSection}
+          </Text>
+          <View
+            style={[
+              styles.groupedCard,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            {/* 1. Account & Security */}
+            <ScalePressable
+              onPress={onOpenAccountSecurity}
+              style={styles.navMenuRow}
             >
               <View
                 style={[
-                  styles.googleStatusDot,
-                  {
-                    backgroundColor: notionState.connected
-                      ? '#16A34A'
-                      : theme.colors.textMuted,
-                  },
-                ]}
-              />
-              <Text
-                style={[
-                  styles.googleStatusText,
-                  {
-                    color: notionState.connected
-                      ? mode === 'dark'
-                        ? '#86EFAC'
-                        : '#15803D'
-                      : theme.colors.textSecondary,
-                  },
-                ]}
-              >
-                {notionState.connected
-                  ? t.profile.googleConnected
-                  : t.profile.googleNotConnected}
-              </Text>
-            </View>
-          </View>
-
-          {notionState.connected ? (
-            <View style={styles.notionConnectedBox}>
-              <View
-                style={[
-                  styles.notionWorkspacePill,
+                  styles.menuIconWrap,
                   { backgroundColor: theme.colors.calloutBackground },
                 ]}
               >
                 <Feather
-                  name="layers"
-                  size={13}
+                  name="shield"
+                  size={16}
                   color={theme.colors.primaryDeep}
-                  style={{ marginRight: 6 }}
                 />
+              </View>
+              <View style={styles.navMenuTextCol}>
+                <Text
+                  style={[styles.rowTitle, { color: theme.colors.textPrimary }]}
+                >
+                  {t.profile.accountSecurityTitle}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.rowSub, { color: theme.colors.textMuted }]}
+                >
+                  {currentEmail || t.profile.accountSecurityDesc}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.menuBadgePill,
+                  { backgroundColor: theme.colors.surfaceMuted },
+                ]}
+              >
                 <Text
                   style={[
-                    styles.notionWorkspaceText,
+                    styles.menuBadgeText,
                     { color: theme.colors.primaryDeep },
                   ]}
                 >
-                  {t.profile.notionWorkspaceLabel}:{' '}
-                  {notionState.workspaceName || 'Notion Workspace'}
+                  {`${activeDeviceCount}/${MAX_DEVICES_PER_ACCOUNT}`}
                 </Text>
               </View>
+              <Feather
+                name="chevron-right"
+                size={18}
+                color={theme.colors.textMuted}
+              />
+            </ScalePressable>
 
-              <View style={styles.notionFooterActions}>
-                <ScalePressable
-                  onPress={handleRefreshNotionTargets}
-                  style={[
-                    styles.notionActionBtn,
-                    { backgroundColor: theme.colors.surfaceMuted },
-                  ]}
-                >
-                  {notionBusy ? (
-                    <ActivityIndicator
-                      size="small"
-                      color={theme.colors.primary}
-                    />
-                  ) : (
-                    <>
-                      <Feather
-                        name="refresh-cw"
-                        size={12}
-                        color={theme.colors.primaryDeep}
-                        style={{ marginRight: 5 }}
-                      />
-                      <Text
-                        style={[
-                          styles.notionActionText,
-                          { color: theme.colors.primaryDeep },
-                        ]}
-                      >
-                        {t.profile.notionRefreshBtn}
-                      </Text>
-                    </>
-                  )}
-                </ScalePressable>
+            <View
+              style={[
+                styles.divider,
+                { backgroundColor: theme.colors.border },
+              ]}
+            />
 
-                <ScalePressable
-                  onPress={handleDisconnectNotion}
-                  style={[
-                    styles.notionActionBtn,
-                    { backgroundColor: theme.colors.dangerSurface },
-                  ]}
-                >
-                  <Feather
-                    name="x-circle"
-                    size={12}
-                    color={theme.colors.danger}
-                    style={{ marginRight: 5 }}
-                  />
-                  <Text
-                    style={[
-                      styles.notionActionText,
-                      { color: theme.colors.danger },
-                    ]}
-                  >
-                    {t.profile.notionDisconnectBtn}
-                  </Text>
-                </ScalePressable>
-              </View>
-            </View>
-          ) : (
-            <View style={styles.notionSetupBox}>
+            {/* 2. Connected Services */}
+            <ScalePressable
+              onPress={onOpenConnectedServices}
+              style={styles.navMenuRow}
+            >
               <View
                 style={[
-                  styles.notionGuideBox,
-                  {
-                    backgroundColor: theme.colors.surfaceMuted,
-                    borderColor: theme.colors.border,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.notionGuideTitle,
-                    { color: theme.colors.textPrimary },
-                  ]}
-                >
-                  {t.profile.notionSetupGuideTitle}
-                </Text>
-                <Text
-                  style={[
-                    styles.notionGuideStep,
-                    { color: theme.colors.textSecondary },
-                  ]}
-                >
-                  {t.profile.notionSetupStep1}
-                </Text>
-                <Text
-                  style={[
-                    styles.notionGuideStep,
-                    { color: theme.colors.textSecondary },
-                  ]}
-                >
-                  {t.profile.notionSetupStep2}
-                </Text>
-                <Text
-                  style={[
-                    styles.notionGuideStep,
-                    { color: theme.colors.textSecondary },
-                  ]}
-                >
-                  {t.profile.notionSetupStep3}
-                </Text>
-              </View>
-
-              <View
-                style={[
-                  styles.notionTokenInputRow,
-                  {
-                    backgroundColor: theme.colors.surfaceMuted,
-                    borderColor: theme.colors.border,
-                  },
-                ]}
-              >
-                <TextInput
-                  value={notionTokenInput}
-                  onChangeText={setNotionTokenInput}
-                  placeholder={t.profile.notionTokenPlaceholder}
-                  placeholderTextColor={theme.colors.textMuted}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  secureTextEntry={!showNotionToken}
-                  style={[
-                    styles.notionTokenInput,
-                    { color: theme.colors.textPrimary },
-                  ]}
-                />
-                <ScalePressable
-                  onPress={() => setShowNotionToken((prev) => !prev)}
-                  style={{ paddingHorizontal: 8 }}
-                >
-                  <Feather
-                    name={showNotionToken ? 'eye-off' : 'eye'}
-                    size={15}
-                    color={theme.colors.textMuted}
-                  />
-                </ScalePressable>
-              </View>
-
-              <ScalePressable
-                disabled={notionBusy}
-                onPress={handleConnectNotion}
-                style={[
-                  styles.notionConnectBtn,
-                  {
-                    backgroundColor: theme.colors.primary,
-                    opacity: notionBusy ? 0.7 : 1,
-                  },
-                ]}
-              >
-                {notionBusy ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <>
-                    <Feather
-                      name="link-2"
-                      size={14}
-                      color="#FFFFFF"
-                      style={{ marginRight: 6 }}
-                    />
-                    <Text style={styles.notionConnectBtnText}>
-                      {t.profile.notionConnectBtn}
-                    </Text>
-                  </>
-                )}
-              </ScalePressable>
-            </View>
-          )}
-
-          {notionNotice ? (
-            <Text
-              style={[
-                styles.emailNoticeText,
-                {
-                  color: notionNotice.isError
-                    ? theme.colors.danger
-                    : theme.colors.primaryDeep,
-                },
-              ]}
-            >
-              {notionNotice.text}
-            </Text>
-          ) : null}
-        </Animated.View>
-
-        {/* Change Password Card */}
-        <Animated.View
-          entering={FadeInDown.delay(105).duration(260)}
-          style={[
-            styles.sectionCard,
-            {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
-            },
-          ]}
-        >
-          <View style={styles.accountSectionHeader}>
-            <Text
-              style={[
-                styles.sectionTitle,
-                { color: theme.colors.textPrimary, marginBottom: 0 },
-              ]}
-            >
-              {t.auth.changePasswordTitle}
-            </Text>
-            {!isEditingPassword ? (
-              <ScalePressable
-                onPress={() => {
-                  setIsEditingPassword(true);
-                  setPasswordNotice(null);
-                }}
-                style={[
-                  styles.changeEmailBtn,
-                  { backgroundColor: theme.colors.primaryHighlight },
+                  styles.menuIconWrap,
+                  { backgroundColor: theme.colors.calloutBackground },
                 ]}
               >
                 <Feather
-                  name="key"
-                  size={12}
+                  name="link-2"
+                  size={16}
                   color={theme.colors.primaryDeep}
-                  style={{ marginRight: 5 }}
                 />
+              </View>
+              <View style={styles.navMenuTextCol}>
+                <Text
+                  style={[styles.rowTitle, { color: theme.colors.textPrimary }]}
+                >
+                  {t.profile.connectedServicesTitle}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.rowSub, { color: theme.colors.textMuted }]}
+                >
+                  {t.profile.connectedServicesDesc}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.menuBadgePill,
+                  {
+                    backgroundColor:
+                      connectedServicesCount > 0
+                        ? mode === 'dark'
+                          ? 'rgba(34, 197, 94, 0.18)'
+                          : '#DCFCE7'
+                        : theme.colors.surfaceMuted,
+                  },
+                ]}
+              >
                 <Text
                   style={[
-                    styles.changeEmailBtnText,
-                    { color: theme.colors.primaryDeep },
-                  ]}
-                >
-                  {t.auth.changePasswordBtn}
-                </Text>
-              </ScalePressable>
-            ) : null}
-          </View>
-
-          <Text
-            style={{
-              fontSize: 12,
-              fontFamily: FONT_FAMILIES.regular,
-              color: theme.colors.textMuted,
-            }}
-          >
-            {t.auth.passwordRuleHint}
-          </Text>
-
-          {isEditingPassword ? (
-            <View style={styles.emailEditBox}>
-              <TextInput
-                value={newPasswordInput}
-                onChangeText={setNewPasswordInput}
-                placeholder={t.auth.newPasswordPlaceholder}
-                placeholderTextColor={theme.colors.textMuted}
-                secureTextEntry
-                style={[
-                  styles.emailInput,
-                  {
-                    backgroundColor: theme.colors.surfaceMuted,
-                    borderColor: theme.colors.border,
-                    color: theme.colors.textPrimary,
-                  },
-                ]}
-              />
-              <TextInput
-                value={confirmPasswordInput}
-                onChangeText={setConfirmPasswordInput}
-                placeholder={t.auth.confirmPasswordPlaceholder}
-                placeholderTextColor={theme.colors.textMuted}
-                secureTextEntry
-                style={[
-                  styles.emailInput,
-                  {
-                    backgroundColor: theme.colors.surfaceMuted,
-                    borderColor: theme.colors.border,
-                    color: theme.colors.textPrimary,
-                  },
-                ]}
-              />
-              <View style={styles.emailActionRow}>
-                <ScalePressable
-                  onPress={() => {
-                    if (!savingPassword) {
-                      setIsEditingPassword(false);
-                      setNewPasswordInput('');
-                      setConfirmPasswordInput('');
-                    }
-                  }}
-                  style={[
-                    styles.emailSecondaryBtn,
-                    { backgroundColor: theme.colors.surfaceMuted },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.emailSecondaryText,
-                      { color: theme.colors.textSecondary },
-                    ]}
-                  >
-                    {t.common.cancel}
-                  </Text>
-                </ScalePressable>
-                <ScalePressable
-                  disabled={savingPassword}
-                  onPress={handleUpdatePassword}
-                  style={[
-                    styles.emailPrimaryBtn,
+                    styles.menuBadgeText,
                     {
-                      backgroundColor: theme.colors.primary,
-                      opacity: savingPassword ? 0.7 : 1,
+                      color:
+                        connectedServicesCount > 0
+                          ? mode === 'dark'
+                            ? '#86EFAC'
+                            : '#15803D'
+                          : theme.colors.textSecondary,
                     },
                   ]}
                 >
-                  {savingPassword ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.emailPrimaryText}>
-                      {t.auth.savePassword}
-                    </Text>
-                  )}
-                </ScalePressable>
+                  {`${connectedServicesCount} ${t.profile.servicesConnectedSuffix}`}
+                </Text>
               </View>
-            </View>
-          ) : null}
+              <Feather
+                name="chevron-right"
+                size={18}
+                color={theme.colors.textMuted}
+              />
+            </ScalePressable>
 
-          {passwordNotice ? (
-            <Text
-              style={[
-                styles.emailNoticeText,
-                {
-                  color: passwordNotice.isError
-                    ? theme.colors.danger
-                    : theme.colors.primaryDeep,
-                },
-              ]}
-            >
-              {passwordNotice.text}
-            </Text>
-          ) : null}
-        </Animated.View>
-
-        {/* Strict Offline / Online Sync Mode Card */}
-        <Animated.View
-          entering={FadeInDown.delay(108).duration(260)}
-          style={[
-            styles.sectionCard,
-            {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
-            },
-          ]}
-        >
-          <View style={styles.accountSectionHeader}>
-            <View style={{ flex: 1, marginRight: 10 }}>
-              <Text
-                style={[
-                  styles.sectionTitle,
-                  { color: theme.colors.textPrimary, marginBottom: 2 },
-                ]}
-              >
-                {t.profile.networkSectionTitle}
-              </Text>
-              <Text
-                style={{
-                  fontSize: 12,
-                  fontFamily: FONT_FAMILIES.regular,
-                  color: theme.colors.textMuted,
-                }}
-              >
-                {t.profile.networkSectionDesc}
-              </Text>
-            </View>
             <View
               style={[
-                styles.googleStatusBadge,
-                {
-                  backgroundColor:
-                    networkStatus === 'online'
+                styles.divider,
+                { backgroundColor: theme.colors.border },
+              ]}
+            />
+
+            {/* 3. Sync & Offline */}
+            <ScalePressable
+              onPress={onOpenSyncSettings}
+              style={styles.navMenuRow}
+            >
+              <View
+                style={[
+                  styles.menuIconWrap,
+                  { backgroundColor: theme.colors.calloutBackground },
+                ]}
+              >
+                <Feather
+                  name={isSyncHealthy ? 'cloud' : 'cloud-off'}
+                  size={16}
+                  color={theme.colors.primaryDeep}
+                />
+              </View>
+              <View style={styles.navMenuTextCol}>
+                <Text
+                  style={[styles.rowTitle, { color: theme.colors.textPrimary }]}
+                >
+                  {t.profile.syncSettingsTitle}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.rowSub, { color: theme.colors.textMuted }]}
+                >
+                  {pendingSyncCount > 0
+                    ? `${pendingSyncCount} ${t.profile.offlinePendingLabel}`
+                    : t.profile.syncSettingsDesc}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.menuBadgePill,
+                  {
+                    backgroundColor: isSyncHealthy
                       ? mode === 'dark'
                         ? 'rgba(34, 197, 94, 0.18)'
                         : '#DCFCE7'
                       : '#FEF3C7',
-                  borderColor:
-                    networkStatus === 'online' ? '#22C55E' : '#F59E0B',
-                },
-              ]}
-            >
-              <View
-                style={[
-                  styles.googleStatusDot,
-                  {
-                    backgroundColor:
-                      networkStatus === 'online' ? '#16A34A' : '#D97706',
                   },
                 ]}
-              />
-              <Text
-                style={[
-                  styles.googleStatusText,
-                  {
-                    color:
-                      networkStatus === 'online'
+              >
+                <Text
+                  style={[
+                    styles.menuBadgeText,
+                    {
+                      color: isSyncHealthy
                         ? mode === 'dark'
                           ? '#86EFAC'
                           : '#15803D'
                         : '#92400E',
-                  },
-                ]}
-              >
-                {networkStatus === 'checking'
-                  ? t.home.statusChecking
-                  : networkStatus === 'online'
-                    ? `${t.home.statusOnline}${lastLatencyMs !== null ? ` · ${lastLatencyMs}ms` : ''
-                    }`
-                    : t.home.statusOffline}
-              </Text>
-            </View>
-          </View>
-
-          <View style={[styles.preferenceRow, { marginTop: 6, marginBottom: 10 }]}>
-            <Text
-              style={{
-                fontSize: 13,
-                fontFamily: FONT_FAMILIES.semibold,
-                color: theme.colors.textPrimary,
-              }}
-            >
-              {t.profile.offlineModeToggle}
-            </Text>
-            <Switch
-              value={forcedOffline}
-              onValueChange={(val) => void setForcedOffline(val)}
-              trackColor={{
-                false: theme.colors.chipBackground,
-                true: '#F59E0B',
-              }}
-            />
-          </View>
-
-          <Text
-            style={{
-              fontSize: 12,
-              fontFamily: FONT_FAMILIES.medium,
-              color:
-                pendingSyncCount > 0
-                  ? '#D97706'
-                  : theme.colors.textSecondary,
-              marginBottom: lastSyncedAt ? 4 : 10,
-            }}
-          >
-            {pendingSyncCount > 0
-              ? `${pendingSyncCount} ${t.profile.offlinePendingLabel}`
-              : t.profile.allSyncedLabel}
-          </Text>
-
-          {lastSyncedAt ? (
-            <Text
-              style={{
-                fontSize: 11,
-                fontFamily: FONT_FAMILIES.regular,
-                color: theme.colors.textMuted,
-                marginBottom: 10,
-              }}
-            >
-              {t.profile.lastSyncedLabel}{' '}
-              {new Date(lastSyncedAt).toLocaleTimeString()}
-            </Text>
-          ) : null}
-
-          <ScalePressable
-            disabled={isSyncing || networkStatus === 'checking' || singleFlight.isPending('sync-now')}
-            onPress={async () => {
-              await singleFlight.run('sync-now', async () => {
-                const online = await checkNow(true);
-                if (online && onSyncNow) {
-                  await onSyncNow();
-                }
-              });
-            }}
-            style={[
-              styles.connectGoogleBtn,
-              {
-                marginTop: 2,
-                borderColor: theme.colors.border,
-                backgroundColor: theme.colors.surfaceMuted,
-                opacity: isSyncing || networkStatus === 'checking' ? 0.7 : 1,
-              },
-            ]}
-          >
-            {isSyncing || networkStatus === 'checking' ? (
-              <ActivityIndicator size="small" color={theme.colors.primary} />
-            ) : (
-              <>
-                <Feather
-                  name="refresh-cw"
-                  size={13}
-                  color={theme.colors.primaryDeep}
-                  style={{ marginRight: 6 }}
-                />
-                <Text
-                  style={[
-                    styles.connectGoogleText,
-                    { color: theme.colors.primaryDeep },
-                  ]}
-                >
-                  {t.profile.syncNowBtn}
-                </Text>
-              </>
-            )}
-          </ScalePressable>
-        </Animated.View>
-
-        {/* Language Preference Card (EN / ID) */}
-        <Animated.View
-          entering={FadeInDown.delay(110).duration(260)}
-          style={[
-            styles.sectionCard,
-            {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
-            },
-          ]}
-        >
-          <View style={styles.preferenceRow}>
-            <View style={{ flex: 1, marginRight: 12 }}>
-              <Text
-                style={[
-                  styles.sectionTitle,
-                  { color: theme.colors.textPrimary, marginBottom: 2 },
-                ]}
-              >
-                {t.profile.languageTitle}
-              </Text>
-              <Text
-                style={{
-                  fontSize: 12,
-                  fontFamily: FONT_FAMILIES.regular,
-                  color: theme.colors.textMuted,
-                }}
-              >
-                {t.profile.languageDesc}
-              </Text>
-            </View>
-            <View
-              style={[
-                styles.langSwitchContainer,
-                { backgroundColor: theme.colors.surfaceMuted },
-              ]}
-            >
-              <ScalePressable
-                onPress={() => setLanguage('id')}
-                style={[
-                  styles.langBtn,
-                  language === 'id' && { backgroundColor: theme.colors.primary },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.langBtnText,
-                    {
-                      color:
-                        language === 'id'
-                          ? '#FFFFFF'
-                          : theme.colors.textSecondary,
                     },
                   ]}
                 >
-                  ID
+                  {syncStatusLabel}
                 </Text>
-              </ScalePressable>
-              <ScalePressable
-                onPress={() => setLanguage('en')}
-                style={[
-                  styles.langBtn,
-                  language === 'en' && { backgroundColor: theme.colors.primary },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.langBtnText,
-                    {
-                      color:
-                        language === 'en'
-                          ? '#FFFFFF'
-                          : theme.colors.textSecondary,
-                    },
-                  ]}
-                >
-                  EN
-                </Text>
-              </ScalePressable>
-            </View>
-          </View>
-        </Animated.View>
-
-        {/* Theme Appearance Card (Light / Dark Mode) */}
-        <Animated.View
-          entering={FadeInDown.delay(150).duration(260)}
-          style={[
-            styles.sectionCard,
-            {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
-            },
-          ]}
-        >
-          <View style={styles.preferenceRow}>
-            <View>
-              <Text
-                style={[
-                  styles.sectionTitle,
-                  { color: theme.colors.textPrimary, marginBottom: 2 },
-                ]}
-              >
-                {t.profile.darkMode}
-              </Text>
-              <Text
-                style={{
-                  fontSize: 12,
-                  fontFamily: FONT_FAMILIES.regular,
-                  color: theme.colors.textMuted,
-                }}
-              >
-                {t.profile.activeThemePrefix}{' '}
-                {mode === 'dark' ? 'Dark Slate' : 'Light Ice'}
-              </Text>
-            </View>
-            <Switch
-              value={mode === 'dark'}
-              onValueChange={() => toggleTheme()}
-              trackColor={{
-                false: theme.colors.chipBackground,
-                true: theme.colors.primary,
-              }}
-            />
+              </View>
+              <Feather
+                name="chevron-right"
+                size={18}
+                color={theme.colors.textMuted}
+              />
+            </ScalePressable>
           </View>
         </Animated.View>
       </ScrollView>
@@ -2016,12 +1004,17 @@ const styles = StyleSheet.create({
     gap: 8,
     marginBottom: 4,
   },
+  inlineNameEditWrap: {
+    width: '88%',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
   inlineNameEditRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginBottom: 6,
-    width: '85%',
+    marginBottom: 4,
+    width: '100%',
   },
   inlineNameInput: {
     flex: 1,
@@ -2039,6 +1032,10 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  usernameLimitText: {
+    fontSize: 11,
+    fontFamily: FONT_FAMILIES.medium,
   },
   pencilEditBtn: {
     width: 28,
@@ -2076,7 +1073,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     gap: 12,
-    marginBottom: 16,
+    marginBottom: 18,
   },
   statCard: {
     flex: 1,
@@ -2094,21 +1091,70 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: FONT_FAMILIES.semibold,
   },
-  sectionCard: {
+  groupHeaderLabel: {
+    fontSize: 11,
+    fontFamily: FONT_FAMILIES.extrabold,
+    letterSpacing: 0.7,
+    marginBottom: 8,
+    paddingHorizontal: 4,
+  },
+  groupedCard: {
     borderRadius: 18,
     borderWidth: 1,
-    padding: 16,
-    marginBottom: 16,
-  },
-  sectionTitle: {
-    fontSize: 14,
-    fontFamily: FONT_FAMILIES.extrabold,
-    marginBottom: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    marginBottom: 18,
   },
   preferenceRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    paddingVertical: 10,
+    gap: 10,
+  },
+  rowLeftIconText: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  menuIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowTitle: {
+    fontSize: 13.5,
+    fontFamily: FONT_FAMILIES.bold,
+    marginBottom: 1,
+  },
+  rowSub: {
+    fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.regular,
+  },
+  divider: {
+    height: 1,
+    marginLeft: 46,
+  },
+  navMenuRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    gap: 12,
+  },
+  navMenuTextCol: {
+    flex: 1,
+  },
+  menuBadgePill: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 9999,
+  },
+  menuBadgeText: {
+    fontSize: 11,
+    fontFamily: FONT_FAMILIES.bold,
   },
   langSwitchContainer: {
     flexDirection: 'row',
@@ -2191,328 +1237,6 @@ const styles = StyleSheet.create({
   previewSaveText: {
     color: '#FFFFFF',
     fontSize: 12.5,
-    fontFamily: FONT_FAMILIES.bold,
-  },
-  inlineNameEditWrap: {
-    width: '88%',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  usernameLimitText: {
-    fontSize: 11,
-    fontFamily: FONT_FAMILIES.medium,
-    marginTop: 4,
-  },
-  accountSectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 10,
-  },
-  changeEmailBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 9999,
-  },
-  changeEmailBtnText: {
-    fontSize: 11.5,
-    fontFamily: FONT_FAMILIES.bold,
-  },
-  accountSubLabel: {
-    fontSize: 11,
-    fontFamily: FONT_FAMILIES.medium,
-    marginBottom: 2,
-  },
-  accountEmailValue: {
-    fontSize: 13.5,
-    fontFamily: FONT_FAMILIES.semibold,
-  },
-  emailEditBox: {
-    marginTop: 12,
-    gap: 10,
-  },
-  emailInput: {
-    height: 42,
-    borderRadius: 10,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    fontSize: 13,
-    fontFamily: FONT_FAMILIES.regular,
-  },
-  emailActionRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 8,
-  },
-  emailSecondaryBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emailSecondaryText: {
-    fontSize: 12,
-    fontFamily: FONT_FAMILIES.semibold,
-  },
-  emailPrimaryBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minWidth: 116,
-  },
-  emailPrimaryText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontFamily: FONT_FAMILIES.bold,
-  },
-  pendingVerifyBox: {
-    marginTop: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 12,
-  },
-  pendingVerifyHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  pendingVerifyTitle: {
-    flex: 1,
-    fontSize: 12,
-    fontFamily: FONT_FAMILIES.bold,
-  },
-  pendingVerifyDesc: {
-    fontSize: 11.5,
-    fontFamily: FONT_FAMILIES.regular,
-    lineHeight: 16,
-    marginBottom: 10,
-  },
-  otpRow: {
-    flexDirection: 'row',
-    gap: 8,
-    alignItems: 'center',
-  },
-  otpInput: {
-    flex: 1,
-    height: 38,
-    borderRadius: 9,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    fontSize: 13,
-    fontFamily: FONT_FAMILIES.semibold,
-  },
-  verifyOtpBtn: {
-    height: 38,
-    paddingHorizontal: 12,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  verifyOtpBtnText: {
-    color: '#FFFFFF',
-    fontSize: 11.5,
-    fontFamily: FONT_FAMILIES.bold,
-  },
-  refreshStatusLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    marginTop: 10,
-  },
-  refreshStatusText: {
-    fontSize: 11.5,
-    fontFamily: FONT_FAMILIES.bold,
-  },
-  primaryCheckStatusBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 9,
-    paddingHorizontal: 14,
-    borderRadius: 9,
-  },
-  primaryCheckStatusText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontFamily: FONT_FAMILIES.bold,
-  },
-  emailNoticeText: {
-    marginTop: 10,
-    fontSize: 12,
-    fontFamily: FONT_FAMILIES.semibold,
-    lineHeight: 17,
-  },
-  googleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  googleIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 10,
-  },
-  googleLetter: {
-    fontSize: 16,
-    fontFamily: FONT_FAMILIES.extrabold,
-    color: '#EA4335',
-  },
-  googleStatusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 9999,
-    borderWidth: 1,
-  },
-  googleStatusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
-  googleStatusText: {
-    fontSize: 11.5,
-    fontFamily: FONT_FAMILIES.bold,
-  },
-  connectGoogleBtn: {
-    marginTop: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 9,
-    borderRadius: 10,
-    borderWidth: 1,
-  },
-  connectGoogleText: {
-    fontSize: 12,
-    fontFamily: FONT_FAMILIES.bold,
-  },
-  notionIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 10,
-  },
-  notionLetter: {
-    fontSize: 17,
-    fontFamily: FONT_FAMILIES.extrabold,
-  },
-  notionSetupBox: {
-    marginTop: 12,
-    gap: 10,
-  },
-  notionGuideBox: {
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 12,
-    gap: 4,
-  },
-  notionGuideTitle: {
-    fontSize: 12,
-    fontFamily: FONT_FAMILIES.bold,
-    marginBottom: 2,
-  },
-  notionGuideStep: {
-    fontSize: 11.5,
-    fontFamily: FONT_FAMILIES.regular,
-    lineHeight: 16,
-  },
-  notionTokenInputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    height: 42,
-    borderRadius: 10,
-    borderWidth: 1,
-    paddingLeft: 12,
-  },
-  notionTokenInput: {
-    flex: 1,
-    fontSize: 12.5,
-    fontFamily: FONT_FAMILIES.regular,
-  },
-  notionConnectBtn: {
-    height: 40,
-    borderRadius: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  notionConnectBtnText: {
-    color: '#FFFFFF',
-    fontSize: 12.5,
-    fontFamily: FONT_FAMILIES.bold,
-  },
-  notionConnectedBox: {
-    marginTop: 12,
-    gap: 10,
-  },
-  notionWorkspacePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 9999,
-  },
-  notionWorkspaceText: {
-    fontSize: 11.5,
-    fontFamily: FONT_FAMILIES.bold,
-  },
-  notionTargetsTitle: {
-    fontSize: 11.5,
-    fontFamily: FONT_FAMILIES.semibold,
-  },
-  notionNoTargetsText: {
-    fontSize: 11.5,
-    fontFamily: FONT_FAMILIES.regular,
-    lineHeight: 16,
-  },
-  notionTargetsList: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  notionTargetChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-    borderWidth: 1,
-    maxWidth: '100%',
-  },
-  notionTargetText: {
-    fontSize: 12,
-    fontFamily: FONT_FAMILIES.semibold,
-    flexShrink: 1,
-  },
-  notionFooterActions: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 2,
-  },
-  notionActionBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 8,
-    borderRadius: 10,
-  },
-  notionActionText: {
-    fontSize: 12,
     fontFamily: FONT_FAMILIES.bold,
   },
 });

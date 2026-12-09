@@ -236,6 +236,26 @@ export interface Translations {
     allSyncedLabel: string;
     syncNowBtn: string;
     lastSyncedLabel: string;
+    menuPrefsSection: string;
+    menuSettingsSection: string;
+    accountSecurityTitle: string;
+    accountSecurityDesc: string;
+    connectedServicesTitle: string;
+    connectedServicesDesc: string;
+    servicesConnectedSuffix: string;
+    syncSettingsTitle: string;
+    syncSettingsDesc: string;
+    devicesSectionTitle: string;
+    devicesSectionDesc: string;
+    deviceLimitBadge: string;
+    currentDeviceBadge: string;
+    deviceLastActive: string;
+    removeDeviceBtn: string;
+    deviceRemovedNotice: string;
+    deviceLimitModalTitle: string;
+    deviceLimitModalDesc: string;
+    replaceDeviceBtn: string;
+    kickedByDeviceLimitNotice: string;
   };
 }
 
@@ -495,6 +515,28 @@ export const translations: Record<AppLanguage, Translations> = {
       allSyncedLabel: 'Semua catatan sudah tersinkron ke cloud',
       syncNowBtn: 'Cek & Sinkronkan',
       lastSyncedLabel: 'Terakhir sinkron:',
+      menuPrefsSection: 'PREFERENSI',
+      menuSettingsSection: 'PENGATURAN AKUN & LAYANAN',
+      accountSecurityTitle: 'Akun & Keamanan',
+      accountSecurityDesc: 'Email, kata sandi, dan batas perangkat aktif',
+      connectedServicesTitle: 'Koneksi & Integrasi',
+      connectedServicesDesc: 'Google, Notion, dan aplikasi eksternal lainnya',
+      servicesConnectedSuffix: 'terhubung',
+      syncSettingsTitle: 'Sinkronisasi & Offline',
+      syncSettingsDesc: 'Status jaringan, mode offline, dan antrean sync',
+      devicesSectionTitle: 'Perangkat Aktif',
+      devicesSectionDesc: 'Maksimal 2 perangkat dapat masuk ke akun ini secara bersamaan',
+      deviceLimitBadge: 'perangkat',
+      currentDeviceBadge: 'Perangkat Ini',
+      deviceLastActive: 'Aktif',
+      removeDeviceBtn: 'Putuskan',
+      deviceRemovedNotice: 'Perangkat berhasil dihapus dari akun Anda.',
+      deviceLimitModalTitle: 'Batas Perangkat Tercapai',
+      deviceLimitModalDesc:
+        'Akun ini sudah aktif di 2 perangkat. Hapus salah satu perangkat di bawah ini untuk melanjutkan masuk di perangkat ini.',
+      replaceDeviceBtn: 'Ganti Slot Ini',
+      kickedByDeviceLimitNotice:
+        'Sesi perangkat ini telah diputuskan karena batas perangkat atau dikeluarkan dari perangkat lain.',
     },
   },
   en: {
@@ -752,6 +794,28 @@ export const translations: Record<AppLanguage, Translations> = {
       allSyncedLabel: 'All notes are synced to cloud',
       syncNowBtn: 'Verify & Sync Now',
       lastSyncedLabel: 'Last synced:',
+      menuPrefsSection: 'PREFERENCES',
+      menuSettingsSection: 'ACCOUNT & SERVICES',
+      accountSecurityTitle: 'Account & Security',
+      accountSecurityDesc: 'Email, password, and active device limit',
+      connectedServicesTitle: 'Connected Services',
+      connectedServicesDesc: 'Google, Notion, and external integrations',
+      servicesConnectedSuffix: 'connected',
+      syncSettingsTitle: 'Sync & Offline',
+      syncSettingsDesc: 'Network probe, offline mode, and sync queue',
+      devicesSectionTitle: 'Active Devices',
+      devicesSectionDesc: 'Up to 2 devices can stay signed in to this account simultaneously',
+      deviceLimitBadge: 'devices',
+      currentDeviceBadge: 'This Device',
+      deviceLastActive: 'Active',
+      removeDeviceBtn: 'Remove',
+      deviceRemovedNotice: 'Device has been removed from your account.',
+      deviceLimitModalTitle: 'Device Limit Reached',
+      deviceLimitModalDesc:
+        'This account is already signed in on 2 devices. Remove one of the existing devices below to continue on this device.',
+      replaceDeviceBtn: 'Use This Slot',
+      kickedByDeviceLimitNotice:
+        'This device session was signed out because it was removed from another device.',
     },
   },
 };

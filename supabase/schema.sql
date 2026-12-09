@@ -185,7 +185,32 @@ create policy "Public read access for note attachments"
   using (bucket_id = 'note-attachments');
 
 -- ============================================================================
--- 6. OPTIONAL: AUTO-PURGE TRASH AFTER 30 DAYS (pg_cron)
+-- 6. USER DEVICES TABLE (Max 2 Active Devices Per Account)
+-- ============================================================================
+create table if not exists public.user_devices (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  device_id text not null,
+  device_name text not null,
+  platform text not null,
+  last_active_at timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  unique (user_id, device_id)
+);
+
+create index if not exists idx_user_devices_user_id
+  on public.user_devices(user_id, last_active_at desc);
+
+alter table public.user_devices enable row level security;
+
+drop policy if exists "Users can manage own devices" on public.user_devices;
+create policy "Users can manage own devices"
+  on public.user_devices for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+-- ============================================================================
+-- 7. OPTIONAL: AUTO-PURGE TRASH AFTER 30 DAYS (pg_cron)
 -- Enable `pg_cron` in Supabase Dashboard -> Database -> Extensions first,
 -- then run the statement below.
 -- ============================================================================

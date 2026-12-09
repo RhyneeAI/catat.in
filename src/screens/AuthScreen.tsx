@@ -33,9 +33,13 @@ import { useSingleFlight } from '../utils/actionGuard';
 
 interface AuthScreenProps {
   onAuthenticated: () => void;
+  sessionNotice?: string | null;
 }
 
-export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
+export const AuthScreen: React.FC<AuthScreenProps> = ({
+  onAuthenticated,
+  sessionNotice = null,
+}) => {
   const { theme, mode } = useTheme();
   const { language, setLanguage, t } = useLanguage();
   const singleFlight = useSingleFlight(500);
@@ -337,6 +341,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
             </Text>
           </ScalePressable>
         </View>
+
+        {sessionNotice && !errorMessage ? (
+          <View
+            style={[
+              styles.feedbackBanner,
+              { backgroundColor: theme.colors.dangerSurface },
+            ]}
+          >
+            <Text style={[styles.feedbackText, { color: theme.colors.danger }]}>
+              {sessionNotice}
+            </Text>
+          </View>
+        ) : null}
 
         {errorMessage ? (
           <View
