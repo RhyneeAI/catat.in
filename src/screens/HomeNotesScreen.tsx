@@ -64,6 +64,7 @@ interface HomeNotesScreenProps {
   ) => void;
   onCreateCategory: (name: string) => Promise<void>;
   onNavigateTab: (tab: 'notes' | 'notion' | 'trash' | 'profile') => void;
+  onOpenNotionWorkspace?: (accountId: string) => void;
   userInitials?: string;
   avatarUrl?: string | null;
 }
@@ -93,6 +94,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
   onReorderSectionNotes,
   onCreateCategory,
   onNavigateTab,
+  onOpenNotionWorkspace,
   userInitials = 'CI',
   avatarUrl = null,
 }) => {
@@ -1038,88 +1040,209 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
               )}
             </Animated.View>
 
-            {/* Separate NOTION Section: opens dedicated Notion Workspace screen */}
-            <Animated.View
-              entering={FadeInDown.delay(120).duration(240)}
-              style={styles.sectionBlock}
-            >
-              <View style={styles.sectionHeaderRow}>
-                <Text
-                  style={[
-                    styles.sectionHeaderTitle,
-                    { color: theme.colors.textSecondary },
-                  ]}
-                >
-                  {t.home.notionSectionTitle}
-                </Text>
-                <View
-                  style={[
-                    styles.sectionCountBadge,
-                    { backgroundColor: theme.colors.chipBackground },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.sectionCountText,
-                      { color: theme.colors.primaryDeep },
-                    ]}
-                  >
-                    {notionConnection?.connected ? 1 : 0}
-                  </Text>
-                </View>
-              </View>
+            {/* Separate NOTION Section: distinct card per connected workspace */}
+            {(() => {
+              const connectedNotionAccounts =
+                notionConnection?.accounts && notionConnection.accounts.length > 0
+                  ? notionConnection.accounts
+                  : notionConnection?.connected
+                    ? [
+                        {
+                          accountId: notionConnection.activeAccountId || 'default',
+                          workspaceName:
+                            notionConnection.workspaceName || t.home.notionHubTitle,
+                          botName:
+                            notionConnection.botName || 'CATAT.IN Integration',
+                          selectedTargetId: notionConnection.selectedTargetId,
+                          selectedTargetTitle:
+                            notionConnection.selectedTargetTitle,
+                          targets: notionConnection.targets,
+                          connectedAt:
+                            notionConnection.connectedAt ||
+                            new Date().toISOString(),
+                        },
+                      ]
+                    : [];
 
-              <ScalePressable
-                onPress={() => onNavigateTab('notion')}
-                style={[
-                  styles.notionConnectBanner,
-                  {
-                    backgroundColor: theme.colors.surface,
-                    borderColor: theme.colors.border,
-                  },
-                ]}
-              >
-                <View style={styles.notionLauncherLeft}>
-                  <NotionLogo size={38} />
-                  <View style={styles.notionConnectInfo}>
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.notionConnectTitle,
-                        { color: theme.colors.textPrimary },
-                      ]}
-                    >
-                      {notionConnection?.connected
-                        ? notionConnection.workspaceName || t.home.notionHubTitle
-                        : t.home.notionConnectHintTitle}
-                    </Text>
-                    <Text
-                      numberOfLines={2}
-                      style={[
-                        styles.notionConnectDesc,
-                        { color: theme.colors.textMuted },
-                      ]}
-                    >
-                      {notionConnection?.connected
-                        ? t.home.notionLiveSyncBadge
-                        : t.home.notionConnectHintDesc}
-                    </Text>
-                  </View>
-                </View>
-                <View
-                  style={[
-                    styles.notionSetupBtn,
-                    { backgroundColor: theme.colors.primaryHighlight },
-                  ]}
+              return (
+                <Animated.View
+                  entering={FadeInDown.delay(120).duration(240)}
+                  style={styles.sectionBlock}
                 >
-                  <Feather
-                    name="chevron-right"
-                    size={16}
-                    color={theme.colors.primaryDeep}
-                  />
-                </View>
-              </ScalePressable>
-            </Animated.View>
+                  <View style={styles.sectionHeaderRow}>
+                    <Text
+                      style={[
+                        styles.sectionHeaderTitle,
+                        { color: theme.colors.textSecondary },
+                      ]}
+                    >
+                      {t.home.notionSectionTitle}
+                    </Text>
+                    <View
+                      style={[
+                        styles.sectionCountBadge,
+                        { backgroundColor: theme.colors.chipBackground },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.sectionCountText,
+                          { color: theme.colors.primaryDeep },
+                        ]}
+                      >
+                        {connectedNotionAccounts.length}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {connectedNotionAccounts.length === 0 ? (
+                    <ScalePressable
+                      onPress={() => onNavigateTab('notion')}
+                      style={[
+                        styles.notionConnectBanner,
+                        {
+                          backgroundColor: theme.colors.surface,
+                          borderColor: theme.colors.border,
+                        },
+                      ]}
+                    >
+                      <View style={styles.notionLauncherLeft}>
+                        <NotionLogo size={38} />
+                        <View style={styles.notionConnectInfo}>
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.notionConnectTitle,
+                              { color: theme.colors.textPrimary },
+                            ]}
+                          >
+                            {t.home.notionConnectHintTitle}
+                          </Text>
+                          <Text
+                            numberOfLines={2}
+                            style={[
+                              styles.notionConnectDesc,
+                              { color: theme.colors.textMuted },
+                            ]}
+                          >
+                            {t.home.notionConnectHintDesc}
+                          </Text>
+                        </View>
+                      </View>
+                      <View
+                        style={[
+                          styles.notionSetupBtn,
+                          { backgroundColor: theme.colors.primaryHighlight },
+                        ]}
+                      >
+                        <Feather
+                          name="chevron-right"
+                          size={16}
+                          color={theme.colors.primaryDeep}
+                        />
+                      </View>
+                    </ScalePressable>
+                  ) : (
+                    <View style={styles.notionAccountsStack}>
+                      {connectedNotionAccounts.map((acct, idx) => {
+                        const acctPageCount = notionPages.filter((p) =>
+                          p.accountId
+                            ? p.accountId === acct.accountId
+                            : idx === 0
+                        ).length;
+                        const isDefaultWorkspace =
+                          connectedNotionAccounts.length > 1 &&
+                          acct.accountId === notionConnection?.activeAccountId;
+
+                        return (
+                          <ScalePressable
+                            key={acct.accountId}
+                            onPress={() =>
+                              onOpenNotionWorkspace
+                                ? onOpenNotionWorkspace(acct.accountId)
+                                : onNavigateTab('notion')
+                            }
+                            style={[
+                              styles.notionConnectBanner,
+                              {
+                                backgroundColor: theme.colors.surface,
+                                borderColor: isDefaultWorkspace
+                                  ? theme.colors.primary
+                                  : theme.colors.border,
+                              },
+                            ]}
+                          >
+                            <View style={styles.notionLauncherLeft}>
+                              <NotionLogo size={38} />
+                              <View style={styles.notionConnectInfo}>
+                                <View style={styles.notionAccountTitleRow}>
+                                  <Text
+                                    numberOfLines={1}
+                                    style={[
+                                      styles.notionConnectTitle,
+                                      {
+                                        color: theme.colors.textPrimary,
+                                        marginBottom: 0,
+                                        flexShrink: 1,
+                                      },
+                                    ]}
+                                  >
+                                    {acct.workspaceName || t.home.notionHubTitle}
+                                  </Text>
+                                  {isDefaultWorkspace ? (
+                                    <View
+                                      style={[
+                                        styles.notionDefaultPill,
+                                        {
+                                          backgroundColor:
+                                            theme.colors.primaryHighlight,
+                                        },
+                                      ]}
+                                    >
+                                      <Text
+                                        style={[
+                                          styles.notionDefaultPillText,
+                                          { color: theme.colors.primaryDeep },
+                                        ]}
+                                      >
+                                        {t.profile.notionActiveUploadBadge}
+                                      </Text>
+                                    </View>
+                                  ) : null}
+                                </View>
+                                <Text
+                                  numberOfLines={1}
+                                  style={[
+                                    styles.notionConnectDesc,
+                                    { color: theme.colors.textMuted },
+                                  ]}
+                                >
+                                  {acctPageCount > 0
+                                    ? `${acctPageCount} ${t.home.notionPagesSuffix} · ${acct.botName}`
+                                    : `${t.home.notionLiveSyncBadge} · ${acct.botName}`}
+                                </Text>
+                              </View>
+                            </View>
+                            <View
+                              style={[
+                                styles.notionSetupBtn,
+                                { backgroundColor: theme.colors.primaryHighlight },
+                              ]}
+                            >
+                              <Feather
+                                name="chevron-right"
+                                size={16}
+                                color={theme.colors.primaryDeep}
+                              />
+                            </View>
+                          </ScalePressable>
+                        );
+                      })}
+                    </View>
+                  )}
+                </Animated.View>
+              );
+            })()}
           </>
         )}
       </Animated.ScrollView>
@@ -1740,5 +1863,23 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  notionAccountsStack: {
+    gap: 10,
+  },
+  notionAccountTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 2,
+  },
+  notionDefaultPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 9999,
+  },
+  notionDefaultPillText: {
+    fontSize: 10,
+    fontFamily: FONT_FAMILIES.bold,
   },
 });

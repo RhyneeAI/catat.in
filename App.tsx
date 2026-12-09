@@ -920,6 +920,9 @@ const MainShell: React.FC = () => {
                   else if (tab === 'profile') push({ name: 'profile' });
                   else if (tab === 'notion') push({ name: 'notion' });
                 }}
+                onOpenNotionWorkspace={(accountId) =>
+                  push({ name: 'notion', accountId })
+                }
               />
             );
           } else if (entry.name === 'editor') {
@@ -988,6 +991,7 @@ const MainShell: React.FC = () => {
                 notionConnection={notionConnection}
                 notionPages={notionPages}
                 notionLoading={notionLoading}
+                initialAccountId={entry.accountId}
                 layoutMode={layoutMode}
                 onToggleLayoutMode={() =>
                   setLayoutMode((prev) => (prev === 'grid' ? 'list' : 'grid'))

@@ -109,6 +109,8 @@ export interface Translations {
     notionBlockDeleted: string;
     notionTitleSaved: string;
     notionDeleteBlockBtn: string;
+    notionAllWorkspacesChip: string;
+    notionPagesSuffix: string;
   };
   editor: {
     title: string;
@@ -377,6 +379,8 @@ export const translations: Record<AppLanguage, Translations> = {
       notionBlockDeleted: 'Block dihapus dari Notion.',
       notionTitleSaved: 'Judul halaman Notion diperbarui!',
       notionDeleteBlockBtn: 'Hapus Block',
+      notionAllWorkspacesChip: 'Semua Workspace',
+      notionPagesSuffix: 'halaman',
     },
     editor: {
       title: 'Editor Catatan',
@@ -660,6 +664,8 @@ export const translations: Record<AppLanguage, Translations> = {
       notionBlockDeleted: 'Block deleted from Notion.',
       notionTitleSaved: 'Notion page title updated!',
       notionDeleteBlockBtn: 'Delete Block',
+      notionAllWorkspacesChip: 'All Workspaces',
+      notionPagesSuffix: 'pages',
     },
     editor: {
       title: 'Note Editor',

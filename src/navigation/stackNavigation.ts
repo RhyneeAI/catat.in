@@ -3,7 +3,7 @@ import { NotionWorkspaceTarget } from '../services/notionService';
 export type NavRoute =
   | { name: 'home' }
   | { name: 'editor'; noteId: string }
-  | { name: 'notion' }
+  | { name: 'notion'; accountId?: string }
   | { name: 'notionPage'; page: NotionWorkspaceTarget }
   | { name: 'trash' }
   | { name: 'profile' }
@@ -17,6 +17,9 @@ export function isSameRoute(a: NavRoute, b: NavRoute): boolean {
   }
   if (a.name === 'editor' && b.name === 'editor') {
     return a.noteId === b.noteId;
+  }
+  if (a.name === 'notion' && b.name === 'notion') {
+    return a.accountId === b.accountId;
   }
   if (a.name === 'notionPage' && b.name === 'notionPage') {
     return a.page.id === b.page.id;

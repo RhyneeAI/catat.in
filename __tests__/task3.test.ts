@@ -258,6 +258,6 @@ describe('Task 3: Authentication, Forgot Password OTP & OAuth Flow', () => {
     expect(profile.email).toBe('user@mail.com');
 
     await signOutUser(mockClient);
-    expect(mockClient.auth.signOut).toHaveBeenCalled();
+    expect(mockClient.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
   });
 });

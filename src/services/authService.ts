@@ -243,7 +243,7 @@ export async function changePasswordWithCredentials(
     throw new Error(updateRes.error.message);
   }
 
-  await client.auth.signOut().catch(() => undefined);
+  await client.auth.signOut({ scope: 'local' }).catch(() => undefined);
   return updateRes.data;
 }
 
@@ -534,8 +534,11 @@ export async function linkGoogleAccount(
   return data;
 }
 
-export async function signOutUser(client: SupabaseClient = supabase) {
-  const { error } = await client.auth.signOut();
+export async function signOutUser(
+  client: SupabaseClient = supabase,
+  scope: 'local' | 'global' | 'others' = 'local'
+) {
+  const { error } = await client.auth.signOut({ scope });
   if (error) {
     throw new Error(error.message);
   }

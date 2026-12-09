@@ -34,6 +34,7 @@ interface NotionHubScreenProps {
   notionConnection: NotionConnectionState;
   notionPages: NotionWorkspaceTarget[];
   notionLoading: boolean;
+  initialAccountId?: string;
   layoutMode: LayoutMode;
   onToggleLayoutMode: () => void;
   onRefreshNotionPages: () => void;
@@ -46,6 +47,7 @@ export const NotionHubScreen: React.FC<NotionHubScreenProps> = ({
   notionConnection,
   notionPages,
   notionLoading,
+  initialAccountId,
   layoutMode,
   onToggleLayoutMode,
   onRefreshNotionPages,
@@ -57,17 +59,69 @@ export const NotionHubScreen: React.FC<NotionHubScreenProps> = ({
   const { language, t } = useLanguage();
   const singleFlight = useSingleFlight(450);
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedAccountId, setSelectedAccountId] = useState<string>(
+    initialAccountId || 'all'
+  );
   const [visibleCount, setVisibleCount] = useState(DEFAULT_PAGE_SIZE);
+
+  useEffect(() => {
+    setSelectedAccountId(initialAccountId || 'all');
+  }, [initialAccountId]);
+
+  const connectedAccounts = useMemo(() => {
+    if (notionConnection.accounts && notionConnection.accounts.length > 0) {
+      return notionConnection.accounts;
+    }
+    if (notionConnection.connected && notionConnection.workspaceName) {
+      return [
+        {
+          accountId: notionConnection.activeAccountId || 'default',
+          workspaceName: notionConnection.workspaceName,
+          botName: notionConnection.botName || 'CATAT.IN Integration',
+          selectedTargetId: notionConnection.selectedTargetId,
+          selectedTargetTitle: notionConnection.selectedTargetTitle,
+          targets: notionConnection.targets,
+          connectedAt: notionConnection.connectedAt || new Date().toISOString(),
+        },
+      ];
+    }
+    return [];
+  }, [notionConnection]);
 
   const filteredPages = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return notionPages;
-    return notionPages.filter((p) => p.title.toLowerCase().includes(q));
-  }, [notionPages, searchQuery]);
+    return notionPages.filter((p) => {
+      if (
+        selectedAccountId !== 'all' &&
+        p.accountId &&
+        p.accountId !== selectedAccountId
+      ) {
+        return false;
+      }
+      if (q && !p.title.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [notionPages, searchQuery, selectedAccountId]);
 
   useEffect(() => {
     setVisibleCount(DEFAULT_PAGE_SIZE);
-  }, [searchQuery]);
+  }, [searchQuery, selectedAccountId]);
+
+  const headerWorkspaceSubtitle = useMemo(() => {
+    if (!notionConnection.connected) return null;
+    if (selectedAccountId !== 'all') {
+      const matched = connectedAccounts.find(
+        (a) => a.accountId === selectedAccountId
+      );
+      if (matched?.workspaceName) return matched.workspaceName;
+    }
+    if (connectedAccounts.length > 1) {
+      return connectedAccounts.map((acct) => acct.workspaceName).join(' · ');
+    }
+    return notionConnection.workspaceName;
+  }, [connectedAccounts, notionConnection, selectedAccountId]);
 
   const paginatedPages = useMemo(
     () => paginateItems(filteredPages, visibleCount),
@@ -140,16 +194,12 @@ export const NotionHubScreen: React.FC<NotionHubScreenProps> = ({
                 </View>
               ) : null}
             </View>
-            {notionConnection.connected && notionConnection.workspaceName ? (
+            {headerWorkspaceSubtitle ? (
               <Text
                 numberOfLines={1}
                 style={[styles.topSub, { color: theme.colors.textMuted }]}
               >
-                {notionConnection.accounts && notionConnection.accounts.length > 1
-                  ? notionConnection.accounts
-                    .map((acct) => acct.workspaceName)
-                    .join(' · ')
-                  : notionConnection.workspaceName}
+                {headerWorkspaceSubtitle}
               </Text>
             ) : null}
           </View>
@@ -248,6 +298,77 @@ export const NotionHubScreen: React.FC<NotionHubScreenProps> = ({
             </Text>
           </ScalePressable>
         </View>
+
+        {connectedAccounts.length > 1 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.workspaceChipsRow}
+          >
+            <ScalePressable
+              onPress={() => setSelectedAccountId('all')}
+              style={[
+                styles.workspaceChip,
+                {
+                  backgroundColor:
+                    selectedAccountId === 'all'
+                      ? theme.colors.primary
+                      : theme.colors.surface,
+                  borderColor:
+                    selectedAccountId === 'all'
+                      ? theme.colors.primary
+                      : theme.colors.border,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.workspaceChipText,
+                  {
+                    color:
+                      selectedAccountId === 'all'
+                        ? '#FFFFFF'
+                        : theme.colors.textSecondary,
+                  },
+                ]}
+              >
+                {t.home.notionAllWorkspacesChip}
+              </Text>
+            </ScalePressable>
+
+            {connectedAccounts.map((acct) => {
+              const active = selectedAccountId === acct.accountId;
+              return (
+                <ScalePressable
+                  key={acct.accountId}
+                  onPress={() => setSelectedAccountId(acct.accountId)}
+                  style={[
+                    styles.workspaceChip,
+                    {
+                      backgroundColor: active
+                        ? theme.colors.primary
+                        : theme.colors.surface,
+                      borderColor: active
+                        ? theme.colors.primary
+                        : theme.colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.workspaceChipText,
+                      {
+                        color: active ? '#FFFFFF' : theme.colors.textSecondary,
+                      },
+                    ]}
+                  >
+                    {acct.workspaceName}
+                  </Text>
+                </ScalePressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
 
         {!notionConnection.connected ? (
           <Animated.View
@@ -531,6 +652,21 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13,
     fontFamily: FONT_FAMILIES.regular,
+  },
+  workspaceChipsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 14,
+  },
+  workspaceChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 9999,
+    borderWidth: 1,
+  },
+  workspaceChipText: {
+    fontSize: 12,
+    fontFamily: FONT_FAMILIES.bold,
   },
   layoutToggleBtn: {
     flexDirection: 'row',
