@@ -257,6 +257,10 @@ export interface ParsedAuthDeepLink {
 }
 
 const handledAuthUrls = new Set<string>();
+const inFlightAuthPromises = new Map<
+  string,
+  Promise<{ handled: boolean; isRecovery: boolean }>
+>();
 
 export function extractAuthParamsFromUrl(url: string): ParsedAuthDeepLink {
   const queryStart = url.indexOf('?');
@@ -303,31 +307,40 @@ export async function handleAuthDeepLink(
   if (handledAuthUrls.has(url)) {
     return { handled: true, isRecovery };
   }
-  handledAuthUrls.add(url);
-
-  try {
-    if (parsed.code) {
-      const { error } = await client.auth.exchangeCodeForSession(parsed.code);
-      if (error) {
-        throw new Error(error.message);
-      }
-      return { handled: true, isRecovery };
-    }
-    if (parsed.accessToken && parsed.refreshToken) {
-      const { error } = await client.auth.setSession({
-        access_token: parsed.accessToken,
-        refresh_token: parsed.refreshToken,
-      });
-      if (error) {
-        throw new Error(error.message);
-      }
-      return { handled: true, isRecovery };
-    }
-    return { handled: false, isRecovery };
-  } catch (err) {
-    handledAuthUrls.delete(url);
-    throw err;
+  const existingPromise = inFlightAuthPromises.get(url);
+  if (existingPromise) {
+    return existingPromise;
   }
+
+  const task = (async () => {
+    try {
+      if (parsed.code) {
+        const { error } = await client.auth.exchangeCodeForSession(parsed.code);
+        if (error) {
+          throw new Error(error.message);
+        }
+        handledAuthUrls.add(url);
+        return { handled: true, isRecovery };
+      }
+      if (parsed.accessToken && parsed.refreshToken) {
+        const { error } = await client.auth.setSession({
+          access_token: parsed.accessToken,
+          refresh_token: parsed.refreshToken,
+        });
+        if (error) {
+          throw new Error(error.message);
+        }
+        handledAuthUrls.add(url);
+        return { handled: true, isRecovery };
+      }
+      return { handled: false, isRecovery };
+    } finally {
+      inFlightAuthPromises.delete(url);
+    }
+  })();
+
+  inFlightAuthPromises.set(url, task);
+  return task;
 }
 
 export function getAuthRedirectUrl(
@@ -365,6 +378,12 @@ export function getAuthRedirectUrl(
     appOwnership?: string | null;
     expoGoConfig?: { debuggerHost?: string } | null;
     expoConfig?: { hostUri?: string } | null;
+    manifest2?: {
+      extra?: {
+        expoClient?: { hostUri?: string };
+        expoGo?: { debuggerHost?: string };
+      };
+    } | null;
   } | null = null;
 
   try {
@@ -388,7 +407,9 @@ export function getAuthRedirectUrl(
   if (isExpoGo) {
     const host =
       constantsRef?.expoGoConfig?.debuggerHost ||
-      constantsRef?.expoConfig?.hostUri;
+      constantsRef?.expoConfig?.hostUri ||
+      constantsRef?.manifest2?.extra?.expoGo?.debuggerHost ||
+      constantsRef?.manifest2?.extra?.expoClient?.hostUri;
     if (host) {
       return `exp://${host.replace(/\/+$/, '')}/--/auth/callback`;
     }
@@ -421,7 +442,9 @@ export async function launchOAuthFlow(
 
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const WebBrowser = require('expo-web-browser');
-  const result = await WebBrowser.openAuthSessionAsync(url, redirectTo);
+  const result = await WebBrowser.openAuthSessionAsync(url, redirectTo, {
+    showInRecents: false,
+  });
   if (result.type === 'success' && result.url) {
     return handleAuthDeepLink(result.url);
   }
@@ -437,6 +460,9 @@ export async function signInWithGoogleOAuth(
     options: {
       redirectTo,
       skipBrowserRedirect: true,
+      queryParams: {
+        prompt: 'select_account',
+      },
     },
   });
   if (error) {

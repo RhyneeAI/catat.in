@@ -212,6 +212,17 @@ describe('Task 3: Authentication, Forgot Password OTP & OAuth Flow', () => {
     expect(dlDup).toEqual({ handled: true, isRecovery: true });
     expect(mockClient.auth.setSession).toHaveBeenCalledTimes(1);
 
+    // Duplicate or concurrent callback URLs should share the same in-flight promise and call setSession once
+    const concurrentUrl =
+      'exp://192.168.1.9:8081/--/auth/callback#access_token=xyz&refresh_token=uvw';
+    const [dlA, dlB] = await Promise.all([
+      handleAuthDeepLink(concurrentUrl, mockClient),
+      handleAuthDeepLink(concurrentUrl, mockClient),
+    ]);
+    expect(dlA).toEqual({ handled: true, isRecovery: false });
+    expect(dlB).toEqual({ handled: true, isRecovery: false });
+    expect(mockClient.auth.setSession).toHaveBeenCalledTimes(2); // 1 from earlier URL + 1 from concurrent pair
+
     await expect(
       handleAuthDeepLink(
         'exp://192.168.1.5:8081/--/auth/callback?error=access_denied&error_description=User+cancelled',

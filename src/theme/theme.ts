@@ -79,7 +79,7 @@ export const lightColors: ThemeColors = {
 export const darkColors: ThemeColors = {
   background: '#0F172A',
   surface: '#1E293B',
-  surfaceMuted: '#1E293B',
+  surfaceMuted: '#273549',
   surfaceTinted: '#334155',
   chipBackground: '#334155',
   primary: '#38BDF8',

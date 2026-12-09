@@ -29,6 +29,7 @@ import {
   verifyOtpAndUpdatePassword,
 } from '../services/authService';
 import { markExplicitManualSignInPending } from '../services/deviceService';
+import { supabase } from '../services/supabaseClient';
 import { FONT_FAMILIES } from '../theme/theme';
 import { useSingleFlight } from '../utils/actionGuard';
 
@@ -53,6 +54,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
 
@@ -105,31 +107,41 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
   const handleGoogleLogin = async () => {
     await singleFlight.run('google-login', async () => {
-    setErrorMessage(null);
-    setLoading(true);
-    try {
-      const initialUrl =
-        Platform.OS === 'web'
-          ? undefined
-          : (await Linking.getInitialURL().catch(() => null)) ?? undefined;
-      const redirectTo = getAuthRedirectUrl(initialUrl);
-      await markExplicitManualSignInPending(true);
-      const data = await signInWithGoogleOAuth(redirectTo);
-      if (data?.url) {
-        const parsed = await launchOAuthFlow(data.url, redirectTo);
-        if (parsed.handled) {
-          onAuthenticated();
+      setErrorMessage(null);
+      setGoogleLoading(true);
+      try {
+        const initialUrl =
+          Platform.OS === 'web'
+            ? undefined
+            : (await Linking.getInitialURL().catch(() => null)) ?? undefined;
+        const redirectTo = getAuthRedirectUrl(initialUrl);
+        await markExplicitManualSignInPending(true);
+        const data = await signInWithGoogleOAuth(redirectTo);
+        if (data?.url) {
+          const parsed = await launchOAuthFlow(data.url, redirectTo);
+          if (parsed.handled) {
+            onAuthenticated();
+            return;
+          }
+          // Android Chrome Custom Tabs can hand off the callback via Linking while
+          // openAuthSessionAsync resolves as 'dismiss'; check if session arrived.
+          if (Platform.OS !== 'web') {
+            await new Promise((r) => setTimeout(r, 350));
+            const { data: sessionData } = await supabase.auth.getSession();
+            if (sessionData?.session?.user) {
+              onAuthenticated();
+            }
+          }
         }
+      } catch (err: unknown) {
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : 'Gagal memulai autentikasi Google OAuth.'
+        );
+      } finally {
+        setGoogleLoading(false);
       }
-    } catch (err: unknown) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : 'Gagal memulai autentikasi Google OAuth.'
-      );
-    } finally {
-      setLoading(false);
-    }
     });
   };
 
@@ -181,6 +193,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     });
   };
 
+  const inputSurfaceBg =
+    mode === 'dark' ? '#0F172A' : theme.colors.surfaceMuted;
+  const primaryActionBg =
+    mode === 'dark' ? '#0284C7' : theme.colors.primary;
+
   return (
     <ScrollView
       style={[styles.screen, { backgroundColor: theme.colors.background }]}
@@ -202,7 +219,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             onPress={() => setLanguage('id')}
             style={[
               styles.topLangBtn,
-              language === 'id' && { backgroundColor: theme.colors.primary },
+              language === 'id' && { backgroundColor: primaryActionBg },
             ]}
           >
             <Text
@@ -221,7 +238,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             onPress={() => setLanguage('en')}
             style={[
               styles.topLangBtn,
-              language === 'en' && { backgroundColor: theme.colors.primary },
+              language === 'en' && { backgroundColor: primaryActionBg },
             ]}
           >
             <Text
@@ -244,7 +261,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         entering={FadeInDown.duration(280)}
         style={styles.brandingSection}
       >
-        <View style={[styles.logoBox, { backgroundColor: theme.colors.surface }]}>
+        <View
+          style={[
+            styles.logoBox,
+            {
+              backgroundColor: theme.colors.surface,
+              borderWidth: mode === 'dark' ? 1 : 0,
+              borderColor: theme.colors.border,
+            },
+          ]}
+        >
           <View style={[styles.logoDot, { backgroundColor: theme.colors.primary }]} />
           <Text style={[styles.logoText, { color: theme.colors.textPrimary }]}>
             C.<Text style={{ color: theme.colors.primary }}>IN</Text>
@@ -288,11 +314,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           },
         ]}
       >
-        {/* Segmented Tab: Masuk / Daftar */}
+        {/* Segmented Tab: Login / Register */}
         <View
           style={[
             styles.segmentedContainer,
-            { backgroundColor: theme.colors.surfaceMuted },
+            {
+              backgroundColor: inputSurfaceBg,
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+            },
           ]}
         >
           <ScalePressable
@@ -302,7 +332,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             }}
             style={[
               styles.segmentTab,
-              tab === 'login' && { backgroundColor: theme.colors.surface },
+              tab === 'login' && {
+                backgroundColor:
+                  mode === 'dark' ? '#273549' : theme.colors.surface,
+                borderWidth: mode === 'dark' ? 1 : 0,
+                borderColor: mode === 'dark' ? '#3B4D68' : 'transparent',
+              },
             ]}
           >
             <Text
@@ -311,7 +346,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 {
                   color:
                     tab === 'login'
-                      ? theme.colors.primaryDeep
+                      ? mode === 'dark'
+                        ? '#FFFFFF'
+                        : theme.colors.primaryDeep
                       : theme.colors.textSecondary,
                 },
               ]}
@@ -327,7 +364,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             }}
             style={[
               styles.segmentTab,
-              tab === 'register' && { backgroundColor: theme.colors.surface },
+              tab === 'register' && {
+                backgroundColor:
+                  mode === 'dark' ? '#273549' : theme.colors.surface,
+                borderWidth: mode === 'dark' ? 1 : 0,
+                borderColor: mode === 'dark' ? '#3B4D68' : 'transparent',
+              },
             ]}
           >
             <Text
@@ -336,7 +378,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 {
                   color:
                     tab === 'register'
-                      ? theme.colors.primaryDeep
+                      ? mode === 'dark'
+                        ? '#FFFFFF'
+                        : theme.colors.primaryDeep
                       : theme.colors.textSecondary,
                 },
               ]}
@@ -393,7 +437,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <View
               style={[
                 styles.inputWrapper,
-                { backgroundColor: theme.colors.surfaceMuted },
+                {
+                  backgroundColor: inputSurfaceBg,
+                  borderColor: theme.colors.border,
+                },
               ]}
             >
               <Feather
@@ -421,7 +468,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           <View
             style={[
               styles.inputWrapper,
-              { backgroundColor: theme.colors.surfaceMuted },
+              {
+                backgroundColor: inputSurfaceBg,
+                borderColor: theme.colors.border,
+              },
             ]}
           >
             <Feather
@@ -450,7 +500,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           <View
             style={[
               styles.inputWrapper,
-              { backgroundColor: theme.colors.surfaceMuted },
+              {
+                backgroundColor: inputSurfaceBg,
+                borderColor: theme.colors.border,
+              },
             ]}
           >
             <Feather
@@ -490,7 +543,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <View
               style={[
                 styles.inputWrapper,
-                { backgroundColor: theme.colors.surfaceMuted },
+                {
+                  backgroundColor: inputSurfaceBg,
+                  borderColor: theme.colors.border,
+                },
               ]}
             >
               <Feather
@@ -528,8 +584,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               style={[
                 styles.checkbox,
                 {
-                  borderColor: theme.colors.textMuted,
-                  backgroundColor: rememberMe ? theme.colors.primary : 'transparent',
+                  borderColor: rememberMe
+                    ? primaryActionBg
+                    : theme.colors.textMuted,
+                  backgroundColor: rememberMe
+                    ? primaryActionBg
+                    : inputSurfaceBg,
                 },
               ]}
             >
@@ -556,7 +616,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         <ScalePressable
           onPress={handleSubmit}
           disabled={loading}
-          style={[styles.primaryButton, { backgroundColor: theme.colors.primary }]}
+          style={[styles.primaryButton, { backgroundColor: primaryActionBg }]}
         >
           {loading ? (
             <ActivityIndicator color="#FFFFFF" />
@@ -581,28 +641,37 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
         {/* Continue with Google (Official Light / Dark Branding Spec) */}
         <ScalePressable
-          disabled={loading}
+          disabled={loading || googleLoading}
           onPress={handleGoogleLogin}
           style={[
             styles.googleButton,
             {
               backgroundColor: mode === 'dark' ? '#131314' : '#FFFFFF',
               borderColor: mode === 'dark' ? '#8E918F' : '#747775',
-              opacity: loading ? 0.65 : 1,
+              opacity: loading || googleLoading ? 0.65 : 1,
             },
           ]}
         >
-          <View style={styles.googleLogoWrap}>
-            <GoogleLogo size={18} />
-          </View>
-          <Text
-            style={[
-              styles.googleButtonText,
-              { color: mode === 'dark' ? '#E3E3E3' : '#1F1F1F' },
-            ]}
-          >
-            {t.auth.continueWithGoogle}
-          </Text>
+          {googleLoading ? (
+            <ActivityIndicator
+              size="small"
+              color={mode === 'dark' ? '#E3E3E3' : '#1F1F1F'}
+            />
+          ) : (
+            <>
+              <View style={styles.googleLogoWrap}>
+                <GoogleLogo size={18} />
+              </View>
+              <Text
+                style={[
+                  styles.googleButtonText,
+                  { color: mode === 'dark' ? '#E3E3E3' : '#1F1F1F' },
+                ]}
+              >
+                {t.auth.continueWithGoogle}
+              </Text>
+            </>
+          )}
         </ScalePressable>
 
         {/* Bottom Switch */}
@@ -674,7 +743,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               style={[
                 styles.modalInput,
                 {
-                  backgroundColor: theme.colors.surfaceMuted,
+                  backgroundColor: inputSurfaceBg,
+                  borderColor: theme.colors.border,
                   color: theme.colors.textPrimary,
                 },
               ]}
@@ -707,7 +777,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   style={[
                     styles.modalInput,
                     {
-                      backgroundColor: theme.colors.surfaceMuted,
+                      backgroundColor: inputSurfaceBg,
+                      borderColor: theme.colors.border,
                       color: theme.colors.textPrimary,
                     },
                   ]}
@@ -721,7 +792,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   style={[
                     styles.modalInput,
                     {
-                      backgroundColor: theme.colors.surfaceMuted,
+                      backgroundColor: inputSurfaceBg,
+                      borderColor: theme.colors.border,
                       color: theme.colors.textPrimary,
                     },
                   ]}
@@ -735,7 +807,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   style={[
                     styles.modalInput,
                     {
-                      backgroundColor: theme.colors.surfaceMuted,
+                      backgroundColor: inputSurfaceBg,
+                      borderColor: theme.colors.border,
                       color: theme.colors.textPrimary,
                     },
                   ]}
@@ -753,7 +826,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 }}
                 style={[
                   styles.modalCancelBtn,
-                  { backgroundColor: theme.colors.surfaceMuted },
+                  {
+                    backgroundColor: theme.colors.surfaceMuted,
+                    borderWidth: 1,
+                    borderColor: theme.colors.border,
+                  },
                 ]}
               >
                 <Text
@@ -773,7 +850,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 disabled={resetLoading}
                 style={[
                   styles.modalConfirmBtn,
-                  { backgroundColor: theme.colors.primary },
+                  { backgroundColor: primaryActionBg },
                 ]}
               >
                 <Text
@@ -903,6 +980,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: 12,
+    borderWidth: 1,
     paddingHorizontal: 12,
     height: 46,
   },
@@ -1036,6 +1114,7 @@ const styles = StyleSheet.create({
   modalInput: {
     height: 44,
     borderRadius: 10,
+    borderWidth: 1,
     paddingHorizontal: 12,
     fontSize: 13,
     fontFamily: FONT_FAMILIES.regular,

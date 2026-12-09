@@ -531,8 +531,10 @@ const MainShell: React.FC = () => {
         ) {
           window.history.replaceState({}, document.title, window.location.pathname);
         }
-      } catch {
-        // Ignore non-auth URLs
+      } catch (err: unknown) {
+        if (err instanceof Error && err.message) {
+          setAuthSessionNotice(err.message);
+        }
       }
     };
 
