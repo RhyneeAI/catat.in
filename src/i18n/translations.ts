@@ -70,6 +70,7 @@ export interface Translations {
     tapToWrite: string;
     navNotes: string;
     navCompose: string;
+    navChecklist: string;
     navNotion: string;
     navTrash: string;
     newCategoryTitle: string;
@@ -132,6 +133,7 @@ export interface Translations {
     paragraphPlaceholder: string;
     headingPlaceholder: string;
     addChecklistItem: string;
+    checklistItemPlaceholder: string;
     openFull: string;
     imageFailed: string;
     tintModalTitle: string;
@@ -308,6 +310,7 @@ export const translations: Record<AppLanguage, Translations> = {
       tapToWrite: 'Ketuk untuk mulai menulis...',
       navNotes: 'Catatan',
       navCompose: 'Tulis',
+      navChecklist: 'Checklist',
       navNotion: 'Notion',
       navTrash: 'Sampah',
       newCategoryTitle: 'Tambah Kategori Baru',
@@ -374,6 +377,7 @@ export const translations: Record<AppLanguage, Translations> = {
       paragraphPlaceholder: 'Tulis paragraf catatan...',
       headingPlaceholder: 'Sub-judul...',
       addChecklistItem: '+ Tambah item checklist',
+      checklistItemPlaceholder: 'Tulis item checklist...',
       openFull: 'Buka Penuh',
       imageFailed: 'Gambar gagal dimuat',
       tintModalTitle: 'Warna Latar Catatan',
@@ -563,6 +567,7 @@ export const translations: Record<AppLanguage, Translations> = {
       tapToWrite: 'Tap to start writing...',
       navNotes: 'Notes',
       navCompose: 'Compose',
+      navChecklist: 'Checklist',
       navNotion: 'Notion',
       navTrash: 'Trash',
       newCategoryTitle: 'Add New Category',
@@ -629,6 +634,7 @@ export const translations: Record<AppLanguage, Translations> = {
       paragraphPlaceholder: 'Write note paragraph...',
       headingPlaceholder: 'Subheading...',
       addChecklistItem: '+ Add checklist item',
+      checklistItemPlaceholder: 'List item...',
       openFull: 'View Full',
       imageFailed: 'Failed to load image',
       tintModalTitle: 'Note Background Tint',

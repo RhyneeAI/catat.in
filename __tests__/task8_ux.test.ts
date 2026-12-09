@@ -12,6 +12,7 @@ import {
 } from '../src/navigation/stackNavigation';
 import {
   calculateTrashRetention,
+  createQuickChecklistBlock,
   DEFAULT_PAGE_SIZE,
   formatRelativeTime,
   getChecklistProgress,
@@ -129,5 +130,12 @@ describe('Task 8: UX Enhancements (Stack Navigation, Lazy Loading, Inter Font & 
 
     await savePersistedLanguage('id', inMemoryStorageAdapter);
     expect(await loadPersistedLanguage(inMemoryStorageAdapter)).toBe('id');
+
+    expect(translations.id.home.navChecklist).toBe('Checklist');
+    expect(translations.en.home.navChecklist).toBe('Checklist');
+    const quickChk = createQuickChecklistBlock(1700000000000);
+    expect(quickChk.type).toBe('checklist');
+    expect(quickChk.items).toHaveLength(1);
+    expect(quickChk.items[0].checked).toBe(false);
   });
 });

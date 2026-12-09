@@ -29,6 +29,7 @@ import {
   verifyOtpAndUpdatePassword,
 } from '../services/authService';
 import { FONT_FAMILIES } from '../theme/theme';
+import { useSingleFlight } from '../utils/actionGuard';
 
 interface AuthScreenProps {
   onAuthenticated: () => void;
@@ -37,6 +38,7 @@ interface AuthScreenProps {
 export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
   const { theme, mode } = useTheme();
   const { language, setLanguage, t } = useLanguage();
+  const singleFlight = useSingleFlight(500);
   const [tab, setTab] = useState<AuthTabMode>('login');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -60,6 +62,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
   const [resetFeedback, setResetFeedback] = useState<string | null>(null);
 
   const handleSubmit = async () => {
+    await singleFlight.run('auth-submit', async () => {
     setErrorMessage(null);
     setInfoMessage(null);
     setLoading(true);
@@ -90,9 +93,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
     } finally {
       setLoading(false);
     }
+    });
   };
 
   const handleGoogleLogin = async () => {
+    await singleFlight.run('google-login', async () => {
     setErrorMessage(null);
     setLoading(true);
     try {
@@ -117,9 +122,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
     } finally {
       setLoading(false);
     }
+    });
   };
 
   const handleSendResetLink = async () => {
+    await singleFlight.run('reset-link', async () => {
     setResetFeedback(null);
     setResetLoading(true);
     try {
@@ -133,9 +140,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
     } finally {
       setResetLoading(false);
     }
+    });
   };
 
   const handleVerifyResetOtp = async () => {
+    await singleFlight.run('verify-reset-otp', async () => {
     setResetFeedback(null);
     setResetLoading(true);
     try {
@@ -161,6 +170,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
     } finally {
       setResetLoading(false);
     }
+    });
   };
 
   return (
@@ -550,12 +560,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
 
         {/* Continue with Google (Official Light / Dark Branding Spec) */}
         <ScalePressable
+          disabled={loading}
           onPress={handleGoogleLogin}
           style={[
             styles.googleButton,
             {
               backgroundColor: mode === 'dark' ? '#131314' : '#FFFFFF',
               borderColor: mode === 'dark' ? '#8E918F' : '#747775',
+              opacity: loading ? 0.65 : 1,
             },
           ]}
         >

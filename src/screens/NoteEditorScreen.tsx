@@ -68,6 +68,7 @@ import {
   NoteBlock,
   ParagraphBlock,
 } from '../types/models';
+import { useSingleFlight } from '../utils/actionGuard';
 
 interface NoteEditorScreenProps {
   note: Note;
@@ -103,6 +104,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
   const { theme, mode } = useTheme();
   const { language, t } = useLanguage();
   const { isOnline, forcedOffline } = useNetwork();
+  const singleFlight = useSingleFlight(500);
   const scrollableRef = useAnimatedRef<Animated.ScrollView>();
   const [title, setTitle] = useState(note.title);
   const [blocks, setBlocks] = useState<NoteBlock[]>(note.content);
@@ -419,58 +421,60 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
   };
 
   const handlePickAndUploadImage = async () => {
-    setUploadError(null);
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      setUploadError('Izin galeri diperlukan untuk mengunggah gambar.');
-      return;
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 0.85,
-      base64: true,
-    });
-    if (result.canceled || !result.assets?.[0]) {
-      return;
-    }
-    const asset = result.assets[0];
-    const ext = asset.mimeType?.split('/')[1] || 'jpg';
-    const fileName = asset.fileName || `Attachment_${Date.now()}.${ext}`;
-
-    try {
-      setSaveStatus('saving');
-      let fileBody: Uint8Array | ArrayBuffer;
-      if (asset.base64) {
-        fileBody = decodeBase64ToUint8Array(asset.base64);
-      } else {
-        const response = await fetch(asset.uri);
-        fileBody = await response.arrayBuffer();
+    await singleFlight.run('upload-image', async () => {
+      setUploadError(null);
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        setUploadError('Izin galeri diperlukan untuk mengunggah gambar.');
+        return;
       }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.85,
+        base64: true,
+      });
+      if (result.canceled || !result.assets?.[0]) {
+        return;
+      }
+      const asset = result.assets[0];
+      const ext = asset.mimeType?.split('/')[1] || 'jpg';
+      const fileName = asset.fileName || `Attachment_${Date.now()}.${ext}`;
 
-      const uploaded = await uploadNoteImageAttachment(
-        userId,
-        note.id,
-        fileName,
-        fileBody,
-        asset.mimeType || 'image/jpeg'
-      );
-      const imgBlock: NoteBlock = {
-        id: `img-${Date.now()}`,
-        type: 'image',
-        label: 'Lampiran Gambar',
-        url: uploaded.publicUrl,
-        filename: uploaded.filename,
-        storagePath: uploaded.storagePath,
-      };
-      pushBlocksWithHistory(addBlockToNote(blocks, imgBlock));
-    } catch (err: unknown) {
-      setUploadError(
-        err instanceof Error
-          ? `Gagal upload gambar ke cloud: ${err.message}`
-          : 'Gagal mengunggah gambar ke Supabase Storage.'
-      );
-      setSaveStatus('saved');
-    }
+      try {
+        setSaveStatus('saving');
+        let fileBody: Uint8Array | ArrayBuffer;
+        if (asset.base64) {
+          fileBody = decodeBase64ToUint8Array(asset.base64);
+        } else {
+          const response = await fetch(asset.uri);
+          fileBody = await response.arrayBuffer();
+        }
+
+        const uploaded = await uploadNoteImageAttachment(
+          userId,
+          note.id,
+          fileName,
+          fileBody,
+          asset.mimeType || 'image/jpeg'
+        );
+        const imgBlock: NoteBlock = {
+          id: `img-${Date.now()}`,
+          type: 'image',
+          label: 'Lampiran Gambar',
+          url: uploaded.publicUrl,
+          filename: uploaded.filename,
+          storagePath: uploaded.storagePath,
+        };
+        pushBlocksWithHistory(addBlockToNote(blocks, imgBlock));
+      } catch (err: unknown) {
+        setUploadError(
+          err instanceof Error
+            ? `Gagal upload gambar ke cloud: ${err.message}`
+            : 'Gagal mengunggah gambar ke Supabase Storage.'
+        );
+        setSaveStatus('saved');
+      }
+    });
   };
 
   const handleCycleBadgeColor = (rawLabel: string) => {
@@ -683,8 +687,15 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                     styles.checklistBox,
                     {
                       backgroundColor: item.checked
-                        ? theme.colors.primary
-                        : theme.colors.surfaceMuted,
+                        ? mode === 'dark'
+                          ? '#0284C7'
+                          : theme.colors.primary
+                        : 'transparent',
+                      borderColor: item.checked
+                        ? mode === 'dark'
+                          ? '#38BDF8'
+                          : theme.colors.primary
+                        : theme.colors.textMuted,
                     },
                   ]}
                 >
@@ -694,6 +705,8 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
                 </Pressable>
                 <TextInput
                   value={item.text}
+                  placeholder={t.editor.checklistItemPlaceholder}
+                  placeholderTextColor={theme.colors.textMuted}
                   onChangeText={(txt) =>
                     pushBlocksWithHistory(
                       updateBlockInNote(blocks, block.id, (b) => {
@@ -994,6 +1007,7 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
       pushBlocksWithHistory,
       t.editor.addChecklistItem,
       t.editor.blockTypes,
+      t.editor.checklistItemPlaceholder,
       t.editor.headingPlaceholder,
       t.editor.imageFailed,
       t.editor.openFull,
@@ -1029,8 +1043,14 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
           {t.editor.title}
         </Text>
         <ScalePressable
-          onPress={() => onMoveToTrash(note.id)}
-          style={styles.deleteTopBtn}
+          disabled={singleFlight.isPending('move-to-trash')}
+          onPress={() =>
+            void singleFlight.run('move-to-trash', () => onMoveToTrash(note.id))
+          }
+          style={[
+            styles.deleteTopBtn,
+            { opacity: singleFlight.isPending('move-to-trash') ? 0.5 : 1 },
+          ]}
         >
           <Feather name="trash-2" size={18} color={theme.colors.danger} />
         </ScalePressable>
@@ -1156,47 +1176,49 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
 
           {notionConnected && onUploadToNotion ? (
             <ScalePressable
+              disabled={uploadingNotion || singleFlight.isPending('upload-notion')}
               onPress={async () => {
-                if (uploadingNotion) return;
-                if (!isOnline || forcedOffline) {
-                  setNotionUploadNotice({
-                    text: t.editor.uploadNotionOffline,
-                    isError: true,
-                  });
-                  return;
-                }
-                setUploadingNotion(true);
-                setNotionUploadNotice(null);
-                try {
-                  const snapshotNote: Note = {
-                    ...noteRef.current,
-                    title: draftRef.current.title,
-                    content: draftRef.current.blocks,
-                    labels: draftRef.current.labels,
-                    category_id: draftRef.current.categoryId,
-                    is_pinned: draftRef.current.isPinned,
-                    color_tint: draftRef.current.colorTint,
-                    word_count: calculateWordCount(
-                      draftRef.current.title,
-                      draftRef.current.blocks
-                    ),
-                  };
-                  const uploaded = await onUploadToNotion(snapshotNote);
-                  setNotionUploadNotice({
-                    text: `${t.editor.uploadNotionSuccess} ${uploaded.targetTitle}`,
-                    isError: false,
-                  });
-                } catch (err: unknown) {
-                  setNotionUploadNotice({
-                    text:
-                      err instanceof Error
-                        ? err.message
-                        : 'Failed to upload note to Notion.',
-                    isError: true,
-                  });
-                } finally {
-                  setUploadingNotion(false);
-                }
+                await singleFlight.run('upload-notion', async () => {
+                  if (!isOnline || forcedOffline) {
+                    setNotionUploadNotice({
+                      text: t.editor.uploadNotionOffline,
+                      isError: true,
+                    });
+                    return;
+                  }
+                  setUploadingNotion(true);
+                  setNotionUploadNotice(null);
+                  try {
+                    const snapshotNote: Note = {
+                      ...noteRef.current,
+                      title: draftRef.current.title,
+                      content: draftRef.current.blocks,
+                      labels: draftRef.current.labels,
+                      category_id: draftRef.current.categoryId,
+                      is_pinned: draftRef.current.isPinned,
+                      color_tint: draftRef.current.colorTint,
+                      word_count: calculateWordCount(
+                        draftRef.current.title,
+                        draftRef.current.blocks
+                      ),
+                    };
+                    const uploaded = await onUploadToNotion(snapshotNote);
+                    setNotionUploadNotice({
+                      text: `${t.editor.uploadNotionSuccess} ${uploaded.targetTitle}`,
+                      isError: false,
+                    });
+                  } catch (err: unknown) {
+                    setNotionUploadNotice({
+                      text:
+                        err instanceof Error
+                          ? err.message
+                          : 'Failed to upload note to Notion.',
+                      isError: true,
+                    });
+                  } finally {
+                    setUploadingNotion(false);
+                  }
+                });
               }}
               style={[
                 styles.notionUploadPillBtn,
@@ -1586,8 +1608,19 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
           <Feather name="align-left" size={16} color={theme.colors.textPrimary} />
         </ScalePressable>
 
-        <ScalePressable onPress={handlePickAndUploadImage} style={styles.toolbarBtn}>
-          <Feather name="image" size={16} color={theme.colors.textPrimary} />
+        <ScalePressable
+          disabled={singleFlight.isPending('upload-image')}
+          onPress={handlePickAndUploadImage}
+          style={[
+            styles.toolbarBtn,
+            { opacity: singleFlight.isPending('upload-image') ? 0.55 : 1 },
+          ]}
+        >
+          {singleFlight.isPending('upload-image') ? (
+            <ActivityIndicator size="small" color={theme.colors.primaryDeep} />
+          ) : (
+            <Feather name="image" size={16} color={theme.colors.textPrimary} />
+          )}
         </ScalePressable>
       </View>
 
@@ -2247,6 +2280,7 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: 6,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,

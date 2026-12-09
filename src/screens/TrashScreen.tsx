@@ -28,6 +28,7 @@ import {
 } from '../services/notesService';
 import { FONT_FAMILIES, resolveBadgeColors } from '../theme/theme';
 import { Note } from '../types/models';
+import { useSingleFlight } from '../utils/actionGuard';
 
 interface TrashScreenProps {
   trashNotes: Note[];
@@ -54,6 +55,7 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
 }) => {
   const { theme, mode } = useTheme();
   const { language, t } = useLanguage();
+  const singleFlight = useSingleFlight(500);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [visibleCount, setVisibleCount] = useState<number>(DEFAULT_PAGE_SIZE);
   const [pendingDeleteAction, setPendingDeleteAction] = useState<
@@ -65,17 +67,19 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
     if (!pendingDeleteAction || deleting) {
       return;
     }
-    setDeleting(true);
-    try {
-      if (pendingDeleteAction.type === 'single') {
-        await onPermanentDeleteNote(pendingDeleteAction.note);
-      } else {
-        await onEmptyTrash();
+    await singleFlight.run('confirm-delete', async () => {
+      setDeleting(true);
+      try {
+        if (pendingDeleteAction.type === 'single') {
+          await onPermanentDeleteNote(pendingDeleteAction.note);
+        } else {
+          await onEmptyTrash();
+        }
+        setPendingDeleteAction(null);
+      } finally {
+        setDeleting(false);
       }
-      setPendingDeleteAction(null);
-    } finally {
-      setDeleting(false);
-    }
+    });
   };
 
   const paginatedTrash = useMemo(
@@ -428,10 +432,20 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
 
                         <View style={styles.actionButtonsGroup}>
                           <ScalePressable
-                            onPress={() => onRestoreNote(note.id)}
+                            disabled={singleFlight.isPending(`restore-${note.id}`)}
+                            onPress={() =>
+                              void singleFlight.run(`restore-${note.id}`, () =>
+                                onRestoreNote(note.id)
+                              )
+                            }
                             style={[
                               styles.restoreBtn,
-                              { backgroundColor: theme.colors.primaryHighlight },
+                              {
+                                backgroundColor: theme.colors.primaryHighlight,
+                                opacity: singleFlight.isPending(`restore-${note.id}`)
+                                  ? 0.55
+                                  : 1,
+                              },
                             ]}
                           >
                             <Feather
@@ -568,6 +582,7 @@ export const TrashScreen: React.FC<TrashScreenProps> = ({
                 </Text>
               </ScalePressable>
               <ScalePressable
+                disabled={deleting}
                 onPress={handleConfirmPermanentDelete}
                 style={[
                   styles.modalBtn,

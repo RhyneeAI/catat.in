@@ -40,6 +40,15 @@ export function parseLabelBadge(rawLabel: string): ParsedLabelBadge {
   return { name: trimmed || 'Umum', variant: 'primary' };
 }
 
+export function createQuickChecklistBlock(nowMs: number = Date.now()): ChecklistBlock {
+  return {
+    id: `blk-${nowMs}`,
+    type: 'checklist',
+    title: '',
+    items: [{ id: `item-${nowMs}-1`, text: '', checked: false }],
+  };
+}
+
 export const MAX_NOTE_LABELS = 3;
 
 export function formatLabelBadge(name: string, variant: BadgeVariant = 'primary'): string {

@@ -42,6 +42,7 @@ import {
   NotionWorkspaceTarget,
 } from '../services/notionService';
 import { Category, LayoutMode, Note } from '../types/models';
+import { useSingleFlight } from '../utils/actionGuard';
 
 interface HomeNotesScreenProps {
   notes: Note[];
@@ -54,6 +55,7 @@ interface HomeNotesScreenProps {
   onToggleLayoutMode: () => void;
   onSelectNote: (note: Note) => void;
   onCreateNote: () => void;
+  onCreateChecklistNote?: () => void;
   onTogglePinNote: (note: Note) => void;
   onBatchMoveToTrash: (noteIds: string[]) => Promise<void>;
   onReorderSectionNotes: (
@@ -85,6 +87,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
   onToggleLayoutMode,
   onSelectNote,
   onCreateNote,
+  onCreateChecklistNote,
   onTogglePinNote,
   onBatchMoveToTrash,
   onReorderSectionNotes,
@@ -97,6 +100,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
   const { language, t } = useLanguage();
   const { status: netStatus, pendingSyncCount, isSyncing, checkNow } =
     useNetwork();
+  const singleFlight = useSingleFlight(500);
   const scrollableRef = useAnimatedRef<Animated.ScrollView>();
   const keyExtractor = useCallback((item: Note) => item.id, []);
   const [searchQuery, setSearchQuery] = useState('');
@@ -159,15 +163,17 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
     if (selectedIds.length === 0 || batchDeleting) {
       return;
     }
-    setBatchDeleting(true);
-    try {
-      await onBatchMoveToTrash(selectedIds);
-      setSelectionMode(false);
-      setSelectedIds([]);
-    } finally {
-      setBatchDeleting(false);
-    }
-  }, [batchDeleting, onBatchMoveToTrash, selectedIds]);
+    await singleFlight.run('batch-delete', async () => {
+      setBatchDeleting(true);
+      try {
+        await onBatchMoveToTrash(selectedIds);
+        setSelectionMode(false);
+        setSelectedIds([]);
+      } finally {
+        setBatchDeleting(false);
+      }
+    });
+  }, [batchDeleting, onBatchMoveToTrash, selectedIds, singleFlight]);
 
   const paginatedOthers = useMemo(
     () => paginateItems(others, visibleOthersCount),
@@ -206,10 +212,12 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
     if (!newCategoryName.trim()) {
       return;
     }
-    await onCreateCategory(newCategoryName.trim());
-    setSelectedCategory(newCategoryName.trim());
-    setNewCategoryName('');
-    setCategoryModalVisible(false);
+    await singleFlight.run('add-category', async () => {
+      await onCreateCategory(newCategoryName.trim());
+      setSelectedCategory(newCategoryName.trim());
+      setNewCategoryName('');
+      setCategoryModalVisible(false);
+    });
   };
 
   const renderNoteCard = useCallback<SortableGridRenderItem<Note>>(
@@ -402,8 +410,8 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                 summary.checklistItems.length > 0
                   ? 'check-square'
                   : summary.firstImage
-                  ? 'image'
-                  : 'file-text'
+                    ? 'image'
+                    : 'file-text'
               }
               size={13}
               color={theme.colors.textMuted}
@@ -493,6 +501,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                 </Text>
               </ScalePressable>
               <ScalePressable
+                disabled={selectedIds.length === 0 || batchDeleting}
                 onPress={handleBatchDelete}
                 style={[
                   styles.batchDeleteBtn,
@@ -558,11 +567,14 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                 </View>
               ) : (
                 <ScalePressable
+                  disabled={isSyncing || singleFlight.isPending('sync-all')}
                   onPress={async () => {
-                    const online = await checkNow(true);
-                    if (online && onSyncAll) {
-                      await onSyncAll();
-                    }
+                    await singleFlight.run('sync-all', async () => {
+                      const online = await checkNow(true);
+                      if (online && onSyncAll) {
+                        await onSyncAll();
+                      }
+                    });
                   }}
                   style={[
                     styles.networkStatusPill,
@@ -619,10 +631,10 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                     {isSyncing
                       ? t.home.statusSyncing
                       : netStatus === 'checking'
-                      ? t.home.statusChecking
-                      : netStatus === 'online'
-                      ? t.home.synced
-                      : t.home.statusOffline}
+                        ? t.home.statusChecking
+                        : netStatus === 'online'
+                          ? t.home.synced
+                          : t.home.statusOffline}
                     {pendingSyncCount > 0 ? ` (${pendingSyncCount})` : ''}
                   </Text>
                 </ScalePressable>
@@ -1088,7 +1100,12 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
 
       {/* Floating Action Button (+) */}
       <ScalePressable
-        onPress={onCreateNote}
+        disabled={singleFlight.isPending('create-note')}
+        onPress={() =>
+          void singleFlight.run('create-note', async () => {
+            onCreateNote();
+          })
+        }
         scaleTo={0.92}
         style={[styles.fab, { backgroundColor: theme.colors.primary }]}
       >
@@ -1124,14 +1141,27 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
         </ScalePressable>
 
         <ScalePressable
-          onPress={() => onCreateNote()}
+          disabled={singleFlight.isPending('create-note')}
+          onPress={() =>
+            void singleFlight.run('create-note', async () => {
+              if (onCreateChecklistNote) {
+                onCreateChecklistNote();
+              } else {
+                onCreateNote();
+              }
+            })
+          }
           style={styles.bottomNavItem}
         >
-          <Feather name="edit-3" size={18} color={theme.colors.textMuted} />
+          <Feather
+            name="check-square"
+            size={18}
+            color={theme.colors.textMuted}
+          />
           <Text
             style={[styles.bottomNavLabel, { color: theme.colors.textMuted }]}
           >
-            {t.home.navCompose}
+            {t.home.navChecklist}
           </Text>
         </ScalePressable>
 
@@ -1204,10 +1234,14 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
                 </Text>
               </ScalePressable>
               <ScalePressable
+                disabled={singleFlight.isPending('add-category')}
                 onPress={handleAddCategory}
                 style={[
                   styles.modalBtn,
-                  { backgroundColor: theme.colors.primary },
+                  {
+                    backgroundColor: theme.colors.primary,
+                    opacity: singleFlight.isPending('add-category') ? 0.65 : 1,
+                  },
                 ]}
               >
                 <Text

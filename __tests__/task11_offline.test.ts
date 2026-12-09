@@ -1,4 +1,5 @@
 import { SupabaseClient } from '@supabase/supabase-js';
+import { createSingleFlightLock } from '../src/utils/actionGuard';
 import {
   NetworkStabilityState,
   computeBackoffDelayMs,
@@ -240,5 +241,68 @@ describe('Task 11: Strict Offline/Online Detection & Sync Queue', () => {
     );
     const snap = await loadOfflineSnapshot('u1', storage);
     expect(snap?.activeNotes).toHaveLength(1);
+  });
+
+  test('prevents duplicate POST calls from rapid spam clicks and releases on completion or failure', async () => {
+    let clock = 1000;
+    const lock = createSingleFlightLock(450, () => clock);
+    let postCount = 0;
+
+    let resolvePending!: () => void;
+    const pendingPromise = new Promise<void>((resolve) => {
+      resolvePending = resolve;
+    });
+
+    // Fire 4 concurrent spam taps while the first POST is still running
+    const p1 = lock.run('create-note', async () => {
+      postCount += 1;
+      await pendingPromise;
+      return 'ok';
+    });
+    const p2 = lock.run('create-note', async () => {
+      postCount += 1;
+      return 'dup';
+    });
+    const p3 = lock.run('create-note', async () => {
+      postCount += 1;
+      return 'dup2';
+    });
+
+    expect(lock.isInFlight('create-note')).toBe(true);
+    expect((await p2).skipped).toBe(true);
+    expect((await p3).skipped).toBe(true);
+
+    resolvePending();
+    const r1 = await p1;
+    expect(r1).toEqual({ skipped: false, value: 'ok' });
+    expect(postCount).toBe(1);
+    expect(lock.isInFlight('create-note')).toBe(false);
+
+    // Immediate tap within 450ms cooldown is also blocked
+    clock = 1200;
+    const tooSoon = await lock.run('create-note', async () => {
+      postCount += 1;
+      return 'too-soon';
+    });
+    expect(tooSoon.skipped).toBe(true);
+    expect(postCount).toBe(1);
+
+    // Tap after cooldown succeeds
+    clock = 1600;
+    const afterCooldown = await lock.run('create-note', async () => {
+      postCount += 1;
+      return 'second';
+    });
+    expect(afterCooldown).toEqual({ skipped: false, value: 'second' });
+    expect(postCount).toBe(2);
+
+    // Errors release the lock immediately without applying post-success cooldown
+    await expect(
+      lock.run('failing-post', async () => {
+        throw new Error('temporary error');
+      })
+    ).rejects.toThrow('temporary error');
+    const retry = await lock.run('failing-post', async () => 'recovered');
+    expect(retry).toEqual({ skipped: false, value: 'recovered' });
   });
 });

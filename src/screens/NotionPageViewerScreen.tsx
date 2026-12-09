@@ -38,6 +38,7 @@ import {
   updateNotionPageTitle,
 } from '../services/notionService';
 import { FONT_FAMILIES } from '../theme/theme';
+import { useSingleFlight } from '../utils/actionGuard';
 
 interface NotionPageViewerScreenProps {
   userId: string;
@@ -95,6 +96,7 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
   const { theme, mode } = useTheme();
   const { language, t } = useLanguage();
   const { isOnline, forcedOffline } = useNetwork();
+  const singleFlight = useSingleFlight(450);
 
   const [documentData, setDocumentData] = useState<NotionPageDocument | null>(
     null
@@ -187,12 +189,14 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
 
   const handleImport = async () => {
     if (!documentData || !onImportAsNote || importing) return;
-    setImporting(true);
-    try {
-      await onImportAsNote(documentData);
-    } finally {
-      setImporting(false);
-    }
+    await singleFlight.run('import-note', async () => {
+      setImporting(true);
+      try {
+        await onImportAsNote(documentData);
+      } finally {
+        setImporting(false);
+      }
+    });
   };
 
   const canWriteNotion = isOnline && !forcedOffline;
@@ -210,42 +214,44 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
 
   const handleToggleTodo = async (block: NotionRenderedBlock) => {
     if (!documentData || !ensureOnlineWrite()) return;
-    const nextChecked = !block.checked;
-    const prevBlocks = documentData.blocks;
-    setDocumentData({
-      ...documentData,
-      blocks: prevBlocks.map((b) =>
-        b.id === block.id ? { ...b, checked: nextChecked } : b
-      ),
-    });
-    setStatusNotice(null);
-    try {
-      const updated = await toggleNotionTodoBlock(
-        userId,
-        page.id,
-        block,
-        nextChecked
-      );
-      setDocumentData((curr) =>
-        curr
-          ? {
+    await singleFlight.run(`todo-${block.id}`, async () => {
+      const nextChecked = !block.checked;
+      const prevBlocks = documentData.blocks;
+      setDocumentData({
+        ...documentData,
+        blocks: prevBlocks.map((b) =>
+          b.id === block.id ? { ...b, checked: nextChecked } : b
+        ),
+      });
+      setStatusNotice(null);
+      try {
+        const updated = await toggleNotionTodoBlock(
+          userId,
+          page.id,
+          block,
+          nextChecked
+        );
+        setDocumentData((curr) =>
+          curr
+            ? {
               ...curr,
               blocks: curr.blocks.map((b) =>
                 b.id === block.id ? updated : b
               ),
             }
-          : curr
-      );
-    } catch (err: unknown) {
-      setDocumentData((curr) => (curr ? { ...curr, blocks: prevBlocks } : curr));
-      setStatusNotice({
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Failed to update Notion to-do item.',
-        isError: true,
-      });
-    }
+            : curr
+        );
+      } catch (err: unknown) {
+        setDocumentData((curr) => (curr ? { ...curr, blocks: prevBlocks } : curr));
+        setStatusNotice({
+          text:
+            err instanceof Error
+              ? err.message
+              : 'Failed to update Notion to-do item.',
+          isError: true,
+        });
+      }
+    }, 250);
   };
 
   const handleOpenEditTitle = () => {
@@ -256,37 +262,39 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
 
   const handleSavePageTitle = async () => {
     if (!ensureOnlineWrite() || savingTitle) return;
-    setSavingTitle(true);
-    setStatusNotice(null);
-    try {
-      const updatedTitle = await updateNotionPageTitle(
-        userId,
-        page.id,
-        titleDraft
-      );
-      setDocumentData((curr) =>
-        curr
-          ? {
+    await singleFlight.run('save-title', async () => {
+      setSavingTitle(true);
+      setStatusNotice(null);
+      try {
+        const updatedTitle = await updateNotionPageTitle(
+          userId,
+          page.id,
+          titleDraft
+        );
+        setDocumentData((curr) =>
+          curr
+            ? {
               ...curr,
               title: updatedTitle,
               lastEditedTime: new Date().toISOString(),
             }
-          : curr
-      );
-      setEditingTitleVisible(false);
-      setStatusNotice({ text: t.home.notionTitleSaved, isError: false });
-      onPageUpdated?.();
-    } catch (err: unknown) {
-      setStatusNotice({
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Failed to rename Notion page.',
-        isError: true,
-      });
-    } finally {
-      setSavingTitle(false);
-    }
+            : curr
+        );
+        setEditingTitleVisible(false);
+        setStatusNotice({ text: t.home.notionTitleSaved, isError: false });
+        onPageUpdated?.();
+      } catch (err: unknown) {
+        setStatusNotice({
+          text:
+            err instanceof Error
+              ? err.message
+              : 'Failed to rename Notion page.',
+          isError: true,
+        });
+      } finally {
+        setSavingTitle(false);
+      }
+    });
   };
 
   const handleOpenEditBlock = (block: NotionRenderedBlock) => {
@@ -297,101 +305,107 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
 
   const handleSaveEditedBlock = async () => {
     if (!editingBlock || !ensureOnlineWrite() || savingBlock) return;
-    setSavingBlock(true);
-    setStatusNotice(null);
-    try {
-      const updated = await updateNotionBlockText(
-        userId,
-        page.id,
-        editingBlock,
-        blockDraft
-      );
-      setDocumentData((curr) =>
-        curr
-          ? {
+    await singleFlight.run('save-block', async () => {
+      setSavingBlock(true);
+      setStatusNotice(null);
+      try {
+        const updated = await updateNotionBlockText(
+          userId,
+          page.id,
+          editingBlock,
+          blockDraft
+        );
+        setDocumentData((curr) =>
+          curr
+            ? {
               ...curr,
               blocks: curr.blocks.map((b) =>
                 b.id === editingBlock.id ? updated : b
               ),
             }
-          : curr
-      );
-      setEditingBlock(null);
-      setStatusNotice({ text: t.home.notionBlockSaved, isError: false });
-    } catch (err: unknown) {
-      setStatusNotice({
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Failed to update Notion block.',
-        isError: true,
-      });
-    } finally {
-      setSavingBlock(false);
-    }
+            : curr
+        );
+        setEditingBlock(null);
+        setStatusNotice({ text: t.home.notionBlockSaved, isError: false });
+      } catch (err: unknown) {
+        setStatusNotice({
+          text:
+            err instanceof Error
+              ? err.message
+              : 'Failed to update Notion block.',
+          isError: true,
+        });
+      } finally {
+        setSavingBlock(false);
+      }
+    });
   };
 
   const handleDeleteEditedBlock = async () => {
     if (!editingBlock || !ensureOnlineWrite() || savingBlock) return;
-    const targetId = editingBlock.id;
-    setSavingBlock(true);
-    setStatusNotice(null);
-    try {
-      await deleteNotionBlock(userId, page.id, targetId);
-      setDocumentData((curr) =>
-        curr
-          ? {
+    await singleFlight.run('delete-block', async () => {
+      const targetId = editingBlock.id;
+      setSavingBlock(true);
+      setStatusNotice(null);
+      try {
+        await deleteNotionBlock(userId, page.id, targetId);
+        setDocumentData((curr) =>
+          curr
+            ? {
               ...curr,
               blocks: curr.blocks.filter((b) => b.id !== targetId),
             }
-          : curr
-      );
-      setEditingBlock(null);
-      setStatusNotice({ text: t.home.notionBlockDeleted, isError: false });
-    } catch (err: unknown) {
-      setStatusNotice({
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Failed to delete Notion block.',
-        isError: true,
-      });
-    } finally {
-      setSavingBlock(false);
-    }
+            : curr
+        );
+        setEditingBlock(null);
+        setStatusNotice({ text: t.home.notionBlockDeleted, isError: false });
+      } catch (err: unknown) {
+        setStatusNotice({
+          text:
+            err instanceof Error
+              ? err.message
+              : 'Failed to delete Notion block.',
+          isError: true,
+        });
+      } finally {
+        setSavingBlock(false);
+      }
+    });
   };
 
   const handleAppendNewBlock = async () => {
     if (!appendDraft.trim() || !ensureOnlineWrite() || appendingBlock) return;
-    setAppendingBlock(true);
-    setStatusNotice(null);
-    try {
-      const created = await appendNotionBlock(
-        userId,
-        page.id,
-        appendType,
-        appendDraft.trim()
-      );
-      setDocumentData((curr) =>
-        curr
-          ? {
+    await singleFlight.run('append-block', async () => {
+      setAppendingBlock(true);
+      setStatusNotice(null);
+      try {
+        const created = await appendNotionBlock(
+          userId,
+          page.id,
+          appendType,
+          appendDraft.trim()
+        );
+        setDocumentData((curr) =>
+          curr
+            ? {
               ...curr,
               blocks: [...curr.blocks, ...created],
               lastEditedTime: new Date().toISOString(),
             }
-          : curr
-      );
-      setAppendDraft('');
-      setStatusNotice({ text: t.home.notionBlockSaved, isError: false });
-    } catch (err: unknown) {
-      setStatusNotice({
-        text:
-          err instanceof Error ? err.message : 'Failed to append Notion block.',
-        isError: true,
-      });
-    } finally {
-      setAppendingBlock(false);
-    }
+            : curr
+        );
+        setAppendDraft('');
+        setStatusNotice({ text: t.home.notionBlockSaved, isError: false });
+      } catch (err: unknown) {
+        setStatusNotice({
+          text:
+            err instanceof Error ? err.message : 'Failed to append Notion block.',
+          isError: true,
+        });
+      } finally {
+        setAppendingBlock(false);
+      }
+    });
   };
 
   const renderRichText = (
@@ -423,21 +437,21 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
                 fontFamily: seg.bold
                   ? FONT_FAMILIES.bold
                   : seg.italic
-                  ? FONT_FAMILIES.italic
-                  : seg.code
-                  ? Platform.select({
-                      ios: 'Menlo',
-                      android: 'monospace',
-                      default: 'monospace',
-                    })
-                  : undefined,
+                    ? FONT_FAMILIES.italic
+                    : seg.code
+                      ? Platform.select({
+                        ios: 'Menlo',
+                        android: 'monospace',
+                        default: 'monospace',
+                      })
+                      : undefined,
                 fontStyle: seg.italic ? 'italic' : 'normal',
                 textDecorationLine:
                   decorationParts.length > 0
                     ? (decorationParts.join(' ') as
-                        | 'underline'
-                        | 'line-through'
-                        | 'underline line-through')
+                      | 'underline'
+                      | 'line-through'
+                      | 'underline line-through')
                     : 'none',
                 backgroundColor: seg.code
                   ? theme.colors.surfaceMuted
@@ -475,8 +489,8 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
         block.type === 'heading_1'
           ? styles.h1Text
           : block.type === 'heading_2'
-          ? styles.h2Text
-          : styles.h3Text;
+            ? styles.h2Text
+            : styles.h3Text;
       return (
         <View key={block.id} style={styles.blockWrap}>
           {renderRichText(
@@ -484,10 +498,10 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
             headingStyle,
             theme.colors.textPrimary
           ) ?? (
-            <Text style={[headingStyle, { color: theme.colors.textPrimary }]}>
-              {block.plainText}
-            </Text>
-          )}
+              <Text style={[headingStyle, { color: theme.colors.textPrimary }]}>
+                {block.plainText}
+              </Text>
+            )}
         </View>
       );
     }
@@ -528,20 +542,20 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
                 ? theme.colors.textMuted
                 : theme.colors.textPrimary
             ) ?? (
-              <Text
-                style={[
-                  styles.bodyText,
-                  {
-                    color: block.checked
-                      ? theme.colors.textMuted
-                      : theme.colors.textPrimary,
-                    textDecorationLine: block.checked ? 'line-through' : 'none',
-                  },
-                ]}
-              >
-                {block.plainText}
-              </Text>
-            )}
+                <Text
+                  style={[
+                    styles.bodyText,
+                    {
+                      color: block.checked
+                        ? theme.colors.textMuted
+                        : theme.colors.textPrimary,
+                      textDecorationLine: block.checked ? 'line-through' : 'none',
+                    },
+                  ]}
+                >
+                  {block.plainText}
+                </Text>
+              )}
           </Pressable>
         </View>
       );
@@ -851,6 +865,7 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
 
         <View style={styles.headerActions}>
           <ScalePressable
+            disabled={refreshing}
             onPress={() => void loadDocument(true)}
             style={[
               styles.iconBtn,
@@ -884,6 +899,7 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
           ) : null}
           {onImportAsNote && documentData ? (
             <ScalePressable
+              disabled={importing}
               onPress={() => void handleImport()}
               style={[
                 styles.importBtn,
@@ -1223,6 +1239,7 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
                 </Text>
               </ScalePressable>
               <ScalePressable
+                disabled={savingTitle}
                 onPress={() => void handleSavePageTitle()}
                 style={[
                   styles.modalBtn,
@@ -1283,6 +1300,7 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
             />
             <View style={styles.modalActionsSpread}>
               <ScalePressable
+                disabled={savingBlock}
                 onPress={() => void handleDeleteEditedBlock()}
                 style={[
                   styles.modalBtn,
@@ -1306,6 +1324,7 @@ export const NotionPageViewerScreen: React.FC<NotionPageViewerScreenProps> = ({
                   </Text>
                 </ScalePressable>
                 <ScalePressable
+                  disabled={savingBlock}
                   onPress={() => void handleSaveEditedBlock()}
                   style={[
                     styles.modalBtn,

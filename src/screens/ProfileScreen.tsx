@@ -52,6 +52,7 @@ import {
 } from '../services/profileService';
 import { FONT_FAMILIES } from '../theme/theme';
 import { Category, Note, UserProfile } from '../types/models';
+import { useSingleFlight } from '../utils/actionGuard';
 
 interface ProfileScreenProps {
   profile: UserProfile;
@@ -76,6 +77,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 }) => {
   const { theme, mode, toggleTheme } = useTheme();
   const { language, setLanguage, t } = useLanguage();
+  const singleFlight = useSingleFlight(500);
   const {
     status: networkStatus,
     forcedOffline,
@@ -213,22 +215,24 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       setFullName(trimmed);
       return;
     }
-    setSavingName(true);
-    setFeedback(null);
-    try {
-      const updated = await updateUserProfile(profile.id, {
-        full_name: trimmed,
-      });
-      setFullName(trimmed);
-      onProfileUpdated({ ...updated, email: currentEmail || profile.email });
-      setFeedback(t.profile.profileSaved);
-    } catch (err: unknown) {
-      setFeedback(
-        err instanceof Error ? err.message : 'Failed to update username.'
-      );
-    } finally {
-      setSavingName(false);
-    }
+    await singleFlight.run('save-name', async () => {
+      setSavingName(true);
+      setFeedback(null);
+      try {
+        const updated = await updateUserProfile(profile.id, {
+          full_name: trimmed,
+        });
+        setFullName(trimmed);
+        onProfileUpdated({ ...updated, email: currentEmail || profile.email });
+        setFeedback(t.profile.profileSaved);
+      } catch (err: unknown) {
+        setFeedback(
+          err instanceof Error ? err.message : 'Failed to update username.'
+        );
+      } finally {
+        setSavingName(false);
+      }
+    });
   };
 
   const handleRequestEmailChange = async () => {
@@ -242,153 +246,167 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       setEmailNotice({ text: t.profile.sameEmailError, isError: true });
       return;
     }
-    setEmailSaving(true);
-    setEmailNotice(null);
-    try {
-      await requestEmailChange(trimmed, currentEmail);
-      setPendingNewEmail(trimmed);
-      setIsEditingEmail(false);
-      setNewEmailInput('');
-      setOtpInput('');
-      setEmailNotice({ text: t.profile.emailChangeSent, isError: false });
-    } catch (err: unknown) {
-      setEmailNotice({
-        text: err instanceof Error ? err.message : 'Failed to request email change.',
-        isError: true,
-      });
-    } finally {
-      setEmailSaving(false);
-    }
+    await singleFlight.run('request-email-change', async () => {
+      setEmailSaving(true);
+      setEmailNotice(null);
+      try {
+        await requestEmailChange(trimmed, currentEmail);
+        setPendingNewEmail(trimmed);
+        setIsEditingEmail(false);
+        setNewEmailInput('');
+        setOtpInput('');
+        setEmailNotice({ text: t.profile.emailChangeSent, isError: false });
+      } catch (err: unknown) {
+        setEmailNotice({
+          text: err instanceof Error ? err.message : 'Failed to request email change.',
+          isError: true,
+        });
+      } finally {
+        setEmailSaving(false);
+      }
+    });
   };
 
   const handleVerifyEmailOtp = async () => {
     if (!pendingNewEmail || emailSaving) return;
-    setEmailSaving(true);
-    setEmailNotice(null);
-    try {
-      await verifyEmailChangeOtp(pendingNewEmail, otpInput);
-      const refreshedEmail = pendingNewEmail;
-      setPendingNewEmail(null);
-      setOtpInput('');
-      setCurrentEmail(refreshedEmail);
-      onProfileUpdated({ ...profile, email: refreshedEmail });
-      setEmailNotice({ text: t.profile.emailVerifiedSuccess, isError: false });
-      await fetchAuthStatusInternal();
-    } catch (err: unknown) {
-      setEmailNotice({
-        text: err instanceof Error ? err.message : 'Invalid verification code.',
-        isError: true,
-      });
-    } finally {
-      setEmailSaving(false);
-    }
+    await singleFlight.run('verify-email-otp', async () => {
+      setEmailSaving(true);
+      setEmailNotice(null);
+      try {
+        await verifyEmailChangeOtp(pendingNewEmail, otpInput);
+        const refreshedEmail = pendingNewEmail;
+        setPendingNewEmail(null);
+        setOtpInput('');
+        setCurrentEmail(refreshedEmail);
+        onProfileUpdated({ ...profile, email: refreshedEmail });
+        setEmailNotice({ text: t.profile.emailVerifiedSuccess, isError: false });
+        await fetchAuthStatusInternal();
+      } catch (err: unknown) {
+        setEmailNotice({
+          text: err instanceof Error ? err.message : 'Invalid verification code.',
+          isError: true,
+        });
+      } finally {
+        setEmailSaving(false);
+      }
+    });
   };
 
   const handleConnectGoogle = async () => {
     if (linkingGoogle) return;
-    setLinkingGoogle(true);
-    setEmailNotice(null);
-    try {
-      const initialUrl =
-        Platform.OS === 'web'
-          ? undefined
-          : (await Linking.getInitialURL().catch(() => null)) ?? undefined;
-      const redirectTo = getAuthRedirectUrl(initialUrl);
-      const data = await linkGoogleAccount(redirectTo);
-      if (data?.url) {
-        await launchOAuthFlow(data.url, redirectTo);
+    await singleFlight.run('connect-google', async () => {
+      setLinkingGoogle(true);
+      setEmailNotice(null);
+      try {
+        const initialUrl =
+          Platform.OS === 'web'
+            ? undefined
+            : (await Linking.getInitialURL().catch(() => null)) ?? undefined;
+        const redirectTo = getAuthRedirectUrl(initialUrl);
+        const data = await linkGoogleAccount(redirectTo);
+        if (data?.url) {
+          await launchOAuthFlow(data.url, redirectTo);
+        }
+        await fetchAuthStatusInternal({ showGoogleSpinner: false });
+      } catch (err: unknown) {
+        setEmailNotice({
+          text: err instanceof Error ? err.message : 'Failed to connect Google account.',
+          isError: true,
+        });
+      } finally {
+        setLinkingGoogle(false);
       }
-      await fetchAuthStatusInternal({ showGoogleSpinner: false });
-    } catch (err: unknown) {
-      setEmailNotice({
-        text: err instanceof Error ? err.message : 'Failed to connect Google account.',
-        isError: true,
-      });
-    } finally {
-      setLinkingGoogle(false);
-    }
+    });
   };
 
   const handleUpdatePassword = async () => {
     if (savingPassword) return;
-    setPasswordNotice(null);
-    setSavingPassword(true);
-    try {
-      await updateRecoveredPassword(newPasswordInput, confirmPasswordInput);
-      setNewPasswordInput('');
-      setConfirmPasswordInput('');
-      setIsEditingPassword(false);
-      setPasswordNotice({
-        text: t.profile.profileSaved,
-        isError: false,
-      });
-    } catch (err: unknown) {
-      setPasswordNotice({
-        text:
-          err instanceof Error ? err.message : 'Failed to update password.',
-        isError: true,
-      });
-    } finally {
-      setSavingPassword(false);
-    }
+    await singleFlight.run('update-password', async () => {
+      setPasswordNotice(null);
+      setSavingPassword(true);
+      try {
+        await updateRecoveredPassword(newPasswordInput, confirmPasswordInput);
+        setNewPasswordInput('');
+        setConfirmPasswordInput('');
+        setIsEditingPassword(false);
+        setPasswordNotice({
+          text: t.profile.profileSaved,
+          isError: false,
+        });
+      } catch (err: unknown) {
+        setPasswordNotice({
+          text:
+            err instanceof Error ? err.message : 'Failed to update password.',
+          isError: true,
+        });
+      } finally {
+        setSavingPassword(false);
+      }
+    });
   };
 
   const handleConnectNotion = async () => {
     if (notionBusy) return;
-    setNotionNotice(null);
-    setNotionBusy(true);
-    try {
-      const next = await connectNotionWithToken(profile.id, notionTokenInput);
-      setNotionState(next);
-      setNotionTokenInput('');
-      setNotionNotice({
-        text: t.profile.notionConnectedSuccess,
-        isError: false,
-      });
-    } catch (err: unknown) {
-      setNotionNotice({
-        text:
-          err instanceof Error ? err.message : 'Failed to connect Notion.',
-        isError: true,
-      });
-    } finally {
-      setNotionBusy(false);
-    }
+    await singleFlight.run('connect-notion', async () => {
+      setNotionNotice(null);
+      setNotionBusy(true);
+      try {
+        const next = await connectNotionWithToken(profile.id, notionTokenInput);
+        setNotionState(next);
+        setNotionTokenInput('');
+        setNotionNotice({
+          text: t.profile.notionConnectedSuccess,
+          isError: false,
+        });
+      } catch (err: unknown) {
+        setNotionNotice({
+          text:
+            err instanceof Error ? err.message : 'Failed to connect Notion.',
+          isError: true,
+        });
+      } finally {
+        setNotionBusy(false);
+      }
+    });
   };
 
   const handleRefreshNotionTargets = async () => {
     if (notionBusy) return;
-    setNotionNotice(null);
-    setNotionBusy(true);
-    try {
-      const next = await refreshNotionTargets(profile.id);
-      setNotionState(next);
-    } catch (err: unknown) {
-      setNotionNotice({
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Failed to refresh Notion pages.',
-        isError: true,
-      });
-    } finally {
-      setNotionBusy(false);
-    }
+    await singleFlight.run('refresh-notion', async () => {
+      setNotionNotice(null);
+      setNotionBusy(true);
+      try {
+        const next = await refreshNotionTargets(profile.id);
+        setNotionState(next);
+      } catch (err: unknown) {
+        setNotionNotice({
+          text:
+            err instanceof Error
+              ? err.message
+              : 'Failed to refresh Notion pages.',
+          isError: true,
+        });
+      } finally {
+        setNotionBusy(false);
+      }
+    });
   };
 
   const handleDisconnectNotion = async () => {
     if (notionBusy) return;
-    setNotionBusy(true);
-    try {
-      const cleared = await disconnectNotion(profile.id);
-      setNotionState(cleared);
-      setNotionNotice({
-        text: t.profile.notionDisconnectedSuccess,
-        isError: false,
-      });
-    } finally {
-      setNotionBusy(false);
-    }
+    await singleFlight.run('disconnect-notion', async () => {
+      setNotionBusy(true);
+      try {
+        const cleared = await disconnectNotion(profile.id);
+        setNotionState(cleared);
+        setNotionNotice({
+          text: t.profile.notionDisconnectedSuccess,
+          isError: false,
+        });
+      } finally {
+        setNotionBusy(false);
+      }
+    });
   };
 
   const handlePickAvatar = async () => {
@@ -415,38 +433,40 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     if (!pendingAvatar || uploadingAvatar) {
       return;
     }
-    const ext = pendingAvatar.mimeType?.split('/')[1] || 'jpg';
-    const fileName = pendingAvatar.fileName || `avatar_${Date.now()}.${ext}`;
+    await singleFlight.run('upload-avatar', async () => {
+      const ext = pendingAvatar.mimeType?.split('/')[1] || 'jpg';
+      const fileName = pendingAvatar.fileName || `avatar_${Date.now()}.${ext}`;
 
-    setUploadingAvatar(true);
-    try {
-      let fileBody: Uint8Array | ArrayBuffer;
-      if (pendingAvatar.base64) {
-        fileBody = decodeBase64ToUint8Array(pendingAvatar.base64);
-      } else {
-        const res = await fetch(pendingAvatar.uri);
-        fileBody = await res.arrayBuffer();
+      setUploadingAvatar(true);
+      try {
+        let fileBody: Uint8Array | ArrayBuffer;
+        if (pendingAvatar.base64) {
+          fileBody = decodeBase64ToUint8Array(pendingAvatar.base64);
+        } else {
+          const res = await fetch(pendingAvatar.uri);
+          fileBody = await res.arrayBuffer();
+        }
+        const publicUrl = await uploadProfileAvatar(
+          profile.id,
+          fileName,
+          fileBody,
+          pendingAvatar.mimeType || 'image/jpeg'
+        );
+        const updated = await updateUserProfile(profile.id, {
+          avatar_url: publicUrl,
+        });
+        setAvatarUrl(publicUrl);
+        setPendingAvatar(null);
+        onProfileUpdated({ ...updated, email: profile.email });
+        setFeedback(t.profile.profileSaved);
+      } catch (err: unknown) {
+        setFeedback(
+          err instanceof Error ? err.message : 'Failed to update profile photo.'
+        );
+      } finally {
+        setUploadingAvatar(false);
       }
-      const publicUrl = await uploadProfileAvatar(
-        profile.id,
-        fileName,
-        fileBody,
-        pendingAvatar.mimeType || 'image/jpeg'
-      );
-      const updated = await updateUserProfile(profile.id, {
-        avatar_url: publicUrl,
-      });
-      setAvatarUrl(publicUrl);
-      setPendingAvatar(null);
-      onProfileUpdated({ ...updated, email: profile.email });
-      setFeedback(t.profile.profileSaved);
-    } catch (err: unknown) {
-      setFeedback(
-        err instanceof Error ? err.message : 'Failed to update profile photo.'
-      );
-    } finally {
-      setUploadingAvatar(false);
-    }
+    });
   };
 
   return (
@@ -468,7 +488,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           {t.profile.title}
         </Text>
         <ScalePressable
-          onPress={onLogout}
+          disabled={singleFlight.isPending('logout')}
+          onPress={() => void singleFlight.run('logout', () => onLogout())}
           style={[
             styles.navbarLogoutBtn,
             { backgroundColor: theme.colors.dangerSurface },
@@ -784,6 +805,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   </Text>
                 </ScalePressable>
                 <ScalePressable
+                  disabled={emailSaving}
                   onPress={handleRequestEmailChange}
                   style={[
                     styles.emailPrimaryBtn,
@@ -841,8 +863,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </Text>
 
               <ScalePressable
+                disabled={checkingEmailStatus}
                 onPress={() =>
-                  void fetchAuthStatusInternal({ reportEmailCheck: true })
+                  void singleFlight.run('check-email-status', () =>
+                    fetchAuthStatusInternal({ reportEmailCheck: true })
+                  )
                 }
                 style={[
                   styles.primaryCheckStatusBtn,
@@ -902,6 +927,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     ]}
                   />
                   <ScalePressable
+                    disabled={emailSaving || otpInput.trim().length < 6}
                     onPress={handleVerifyEmailOtp}
                     style={[
                       styles.verifyOtpBtn,
@@ -1295,6 +1321,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </View>
 
               <ScalePressable
+                disabled={notionBusy}
                 onPress={handleConnectNotion}
                 style={[
                   styles.notionConnectBtn,
@@ -1454,6 +1481,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   </Text>
                 </ScalePressable>
                 <ScalePressable
+                  disabled={savingPassword}
                   onPress={handleUpdatePassword}
                   style={[
                     styles.emailPrimaryBtn,
@@ -1620,11 +1648,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           ) : null}
 
           <ScalePressable
+            disabled={isSyncing || networkStatus === 'checking' || singleFlight.isPending('sync-now')}
             onPress={async () => {
-              const online = await checkNow(true);
-              if (online && onSyncNow) {
-                await onSyncNow();
-              }
+              await singleFlight.run('sync-now', async () => {
+                const online = await checkNow(true);
+                if (online && onSyncNow) {
+                  await onSyncNow();
+                }
+              });
             }}
             style={[
               styles.connectGoogleBtn,
@@ -1880,6 +1911,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </ScalePressable>
 
               <ScalePressable
+                disabled={uploadingAvatar}
                 onPress={handleConfirmUploadAvatar}
                 style={[
                   styles.previewSaveBtn,
