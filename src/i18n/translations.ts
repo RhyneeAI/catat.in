@@ -174,6 +174,21 @@ export interface Translations {
     googleConnected: string;
     googleNotConnected: string;
     googleConnectBtn: string;
+    notionSectionTitle: string;
+    notionSectionDesc: string;
+    notionSetupGuideTitle: string;
+    notionSetupStep1: string;
+    notionSetupStep2: string;
+    notionSetupStep3: string;
+    notionTokenPlaceholder: string;
+    notionConnectBtn: string;
+    notionDisconnectBtn: string;
+    notionRefreshBtn: string;
+    notionWorkspaceLabel: string;
+    notionTargetsLabel: string;
+    notionNoTargets: string;
+    notionConnectedSuccess: string;
+    notionDisconnectedSuccess: string;
   };
 }
 
@@ -359,6 +374,22 @@ export const translations: Record<AppLanguage, Translations> = {
       googleConnected: 'Terhubung',
       googleNotConnected: 'Belum Terhubung',
       googleConnectBtn: 'Hubungkan Google',
+      notionSectionTitle: 'Koneksi Notion',
+      notionSectionDesc: 'Hubungkan workspace Notion untuk sinkronisasi awal',
+      notionSetupGuideTitle: 'Cara Setup Token Notion:',
+      notionSetupStep1: '1. Buka notion.so/my-integrations → buat Internal Integration',
+      notionSetupStep2: '2. Salin Internal Integration Secret (ntn_... / secret_...)',
+      notionSetupStep3: '3. Di halaman/database Notion, klik ··· → Connect to integrasi',
+      notionTokenPlaceholder: 'Tempel token Notion (ntn_... / secret_...)',
+      notionConnectBtn: 'Hubungkan Notion',
+      notionDisconnectBtn: 'Putuskan',
+      notionRefreshBtn: 'Muat Ulang',
+      notionWorkspaceLabel: 'Workspace terhubung',
+      notionTargetsLabel: 'Halaman / Database Tujuan Sync:',
+      notionNoTargets:
+        'Belum ada halaman Notion yang dibagikan ke integrasi ini. Bagikan minimal 1 halaman di Notion lalu tekan Muat Ulang.',
+      notionConnectedSuccess: 'Workspace Notion berhasil terhubung!',
+      notionDisconnectedSuccess: 'Koneksi Notion berhasil diputuskan.',
     },
   },
   en: {
@@ -542,6 +573,22 @@ export const translations: Record<AppLanguage, Translations> = {
       googleConnected: 'Connected',
       googleNotConnected: 'Not Connected',
       googleConnectBtn: 'Connect Google',
+      notionSectionTitle: 'Notion Connection',
+      notionSectionDesc: 'Connect a Notion workspace to prepare note syncing',
+      notionSetupGuideTitle: 'How to Setup Notion Token:',
+      notionSetupStep1: '1. Visit notion.so/my-integrations → create Internal Integration',
+      notionSetupStep2: '2. Copy the Internal Integration Secret (ntn_... / secret_...)',
+      notionSetupStep3: '3. On a Notion page/database, click ··· → Connect to integration',
+      notionTokenPlaceholder: 'Paste Notion token (ntn_... / secret_...)',
+      notionConnectBtn: 'Connect Notion',
+      notionDisconnectBtn: 'Disconnect',
+      notionRefreshBtn: 'Refresh',
+      notionWorkspaceLabel: 'Connected workspace',
+      notionTargetsLabel: 'Shared Pages / Databases for Sync:',
+      notionNoTargets:
+        'No Notion pages shared with this integration yet. Share at least 1 page in Notion and tap Refresh.',
+      notionConnectedSuccess: 'Notion workspace connected!',
+      notionDisconnectedSuccess: 'Notion connection disconnected.',
     },
   },
 };

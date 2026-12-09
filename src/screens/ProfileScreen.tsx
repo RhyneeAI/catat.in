@@ -30,6 +30,15 @@ import {
 } from '../services/authService';
 import { decodeBase64ToUint8Array } from '../services/notesService';
 import {
+  DEFAULT_NOTION_CONNECTION,
+  NotionConnectionState,
+  connectNotionWithToken,
+  disconnectNotion,
+  loadNotionConnection,
+  refreshNotionTargets,
+  selectNotionTarget,
+} from '../services/notionService';
+import {
   MAX_USERNAME_LENGTH,
   clampUsername,
   computeUserNoteStats,
@@ -98,6 +107,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     text: string;
     isError?: boolean;
   } | null>(null);
+  const [notionState, setNotionState] = useState<NotionConnectionState>(
+    DEFAULT_NOTION_CONNECTION
+  );
+  const [notionTokenInput, setNotionTokenInput] = useState('');
+  const [showNotionToken, setShowNotionToken] = useState(false);
+  const [notionBusy, setNotionBusy] = useState(false);
+  const [notionNotice, setNotionNotice] = useState<{
+    text: string;
+    isError?: boolean;
+  } | null>(null);
 
   const profileRef = useRef(profile);
   profileRef.current = profile;
@@ -162,6 +181,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   useEffect(() => {
     void fetchAuthStatusInternal({ showGoogleSpinner: true });
+    void loadNotionConnection(profile.id).then(setNotionState);
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         void fetchAuthStatusInternal();
@@ -294,6 +314,69 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       });
     } finally {
       setSavingPassword(false);
+    }
+  };
+
+  const handleConnectNotion = async () => {
+    if (notionBusy) return;
+    setNotionNotice(null);
+    setNotionBusy(true);
+    try {
+      const next = await connectNotionWithToken(profile.id, notionTokenInput);
+      setNotionState(next);
+      setNotionTokenInput('');
+      setNotionNotice({
+        text: t.profile.notionConnectedSuccess,
+        isError: false,
+      });
+    } catch (err: unknown) {
+      setNotionNotice({
+        text:
+          err instanceof Error ? err.message : 'Failed to connect Notion.',
+        isError: true,
+      });
+    } finally {
+      setNotionBusy(false);
+    }
+  };
+
+  const handleRefreshNotionTargets = async () => {
+    if (notionBusy) return;
+    setNotionNotice(null);
+    setNotionBusy(true);
+    try {
+      const next = await refreshNotionTargets(profile.id);
+      setNotionState(next);
+    } catch (err: unknown) {
+      setNotionNotice({
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Failed to refresh Notion pages.',
+        isError: true,
+      });
+    } finally {
+      setNotionBusy(false);
+    }
+  };
+
+  const handleSelectNotionTarget = async (targetId: string) => {
+    const next = await selectNotionTarget(profile.id, targetId);
+    setNotionState(next);
+  };
+
+  const handleDisconnectNotion = async () => {
+    if (notionBusy) return;
+    setNotionBusy(true);
+    try {
+      const cleared = await disconnectNotion(profile.id);
+      setNotionState(cleared);
+      setNotionNotice({
+        text: t.profile.notionDisconnectedSuccess,
+        isError: false,
+      });
+    } finally {
+      setNotionBusy(false);
     }
   };
 
@@ -962,6 +1045,378 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 </>
               )}
             </ScalePressable>
+          ) : null}
+        </Animated.View>
+
+        {/* Notion Integration Connection Setup Card */}
+        <Animated.View
+          entering={FadeInDown.delay(103).duration(260)}
+          style={[
+            styles.sectionCard,
+            {
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+            },
+          ]}
+        >
+          <View style={styles.googleRow}>
+            <View
+              style={[
+                styles.notionIconBox,
+                {
+                  backgroundColor: theme.colors.textPrimary,
+                },
+              ]}
+            >
+              <Text
+                style={[styles.notionLetter, { color: theme.colors.surface }]}
+              >
+                N
+              </Text>
+            </View>
+            <View style={{ flex: 1, marginRight: 10 }}>
+              <Text
+                style={[
+                  styles.sectionTitle,
+                  { color: theme.colors.textPrimary, marginBottom: 2 },
+                ]}
+              >
+                {t.profile.notionSectionTitle}
+              </Text>
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontFamily: FONT_FAMILIES.regular,
+                  color: theme.colors.textMuted,
+                }}
+              >
+                {t.profile.notionSectionDesc}
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.googleStatusBadge,
+                {
+                  backgroundColor: notionState.connected
+                    ? mode === 'dark'
+                      ? 'rgba(34, 197, 94, 0.18)'
+                      : '#DCFCE7'
+                    : theme.colors.surfaceMuted,
+                  borderColor: notionState.connected
+                    ? '#22C55E'
+                    : theme.colors.border,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.googleStatusDot,
+                  {
+                    backgroundColor: notionState.connected
+                      ? '#16A34A'
+                      : theme.colors.textMuted,
+                  },
+                ]}
+              />
+              <Text
+                style={[
+                  styles.googleStatusText,
+                  {
+                    color: notionState.connected
+                      ? mode === 'dark'
+                        ? '#86EFAC'
+                        : '#15803D'
+                      : theme.colors.textSecondary,
+                  },
+                ]}
+              >
+                {notionState.connected
+                  ? t.profile.googleConnected
+                  : t.profile.googleNotConnected}
+              </Text>
+            </View>
+          </View>
+
+          {notionState.connected ? (
+            <View style={styles.notionConnectedBox}>
+              <View
+                style={[
+                  styles.notionWorkspacePill,
+                  { backgroundColor: theme.colors.calloutBackground },
+                ]}
+              >
+                <Feather
+                  name="layers"
+                  size={13}
+                  color={theme.colors.primaryDeep}
+                  style={{ marginRight: 6 }}
+                />
+                <Text
+                  style={[
+                    styles.notionWorkspaceText,
+                    { color: theme.colors.primaryDeep },
+                  ]}
+                >
+                  {t.profile.notionWorkspaceLabel}:{' '}
+                  {notionState.workspaceName || 'Notion Workspace'}
+                </Text>
+              </View>
+
+              <Text
+                style={[
+                  styles.notionTargetsTitle,
+                  { color: theme.colors.textSecondary },
+                ]}
+              >
+                {t.profile.notionTargetsLabel}
+              </Text>
+
+              {notionState.targets.length === 0 ? (
+                <Text
+                  style={[
+                    styles.notionNoTargetsText,
+                    { color: theme.colors.textMuted },
+                  ]}
+                >
+                  {t.profile.notionNoTargets}
+                </Text>
+              ) : (
+                <View style={styles.notionTargetsList}>
+                  {notionState.targets.map((target) => {
+                    const isSelected = notionState.selectedTargetId === target.id;
+                    return (
+                      <ScalePressable
+                        key={target.id}
+                        onPress={() => handleSelectNotionTarget(target.id)}
+                        style={[
+                          styles.notionTargetChip,
+                          {
+                            backgroundColor: isSelected
+                              ? theme.colors.primaryHighlight
+                              : theme.colors.surfaceMuted,
+                            borderColor: isSelected
+                              ? theme.colors.primary
+                              : theme.colors.border,
+                          },
+                        ]}
+                      >
+                        <Feather
+                          name={
+                            target.objectType === 'database'
+                              ? 'database'
+                              : 'file-text'
+                          }
+                          size={12}
+                          color={
+                            isSelected
+                              ? theme.colors.primaryDeep
+                              : theme.colors.textSecondary
+                          }
+                        />
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.notionTargetText,
+                            {
+                              color: isSelected
+                                ? theme.colors.primaryDeep
+                                : theme.colors.textPrimary,
+                            },
+                          ]}
+                        >
+                          {target.title}
+                        </Text>
+                        {isSelected ? (
+                          <Feather
+                            name="check"
+                            size={12}
+                            color={theme.colors.primaryDeep}
+                          />
+                        ) : null}
+                      </ScalePressable>
+                    );
+                  })}
+                </View>
+              )}
+
+              <View style={styles.notionFooterActions}>
+                <ScalePressable
+                  onPress={handleRefreshNotionTargets}
+                  style={[
+                    styles.notionActionBtn,
+                    { backgroundColor: theme.colors.surfaceMuted },
+                  ]}
+                >
+                  {notionBusy ? (
+                    <ActivityIndicator
+                      size="small"
+                      color={theme.colors.primary}
+                    />
+                  ) : (
+                    <>
+                      <Feather
+                        name="refresh-cw"
+                        size={12}
+                        color={theme.colors.primaryDeep}
+                        style={{ marginRight: 5 }}
+                      />
+                      <Text
+                        style={[
+                          styles.notionActionText,
+                          { color: theme.colors.primaryDeep },
+                        ]}
+                      >
+                        {t.profile.notionRefreshBtn}
+                      </Text>
+                    </>
+                  )}
+                </ScalePressable>
+
+                <ScalePressable
+                  onPress={handleDisconnectNotion}
+                  style={[
+                    styles.notionActionBtn,
+                    { backgroundColor: theme.colors.dangerSurface },
+                  ]}
+                >
+                  <Feather
+                    name="x-circle"
+                    size={12}
+                    color={theme.colors.danger}
+                    style={{ marginRight: 5 }}
+                  />
+                  <Text
+                    style={[
+                      styles.notionActionText,
+                      { color: theme.colors.danger },
+                    ]}
+                  >
+                    {t.profile.notionDisconnectBtn}
+                  </Text>
+                </ScalePressable>
+              </View>
+            </View>
+          ) : (
+            <View style={styles.notionSetupBox}>
+              <View
+                style={[
+                  styles.notionGuideBox,
+                  {
+                    backgroundColor: theme.colors.surfaceMuted,
+                    borderColor: theme.colors.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.notionGuideTitle,
+                    { color: theme.colors.textPrimary },
+                  ]}
+                >
+                  {t.profile.notionSetupGuideTitle}
+                </Text>
+                <Text
+                  style={[
+                    styles.notionGuideStep,
+                    { color: theme.colors.textSecondary },
+                  ]}
+                >
+                  {t.profile.notionSetupStep1}
+                </Text>
+                <Text
+                  style={[
+                    styles.notionGuideStep,
+                    { color: theme.colors.textSecondary },
+                  ]}
+                >
+                  {t.profile.notionSetupStep2}
+                </Text>
+                <Text
+                  style={[
+                    styles.notionGuideStep,
+                    { color: theme.colors.textSecondary },
+                  ]}
+                >
+                  {t.profile.notionSetupStep3}
+                </Text>
+              </View>
+
+              <View
+                style={[
+                  styles.notionTokenInputRow,
+                  {
+                    backgroundColor: theme.colors.surfaceMuted,
+                    borderColor: theme.colors.border,
+                  },
+                ]}
+              >
+                <TextInput
+                  value={notionTokenInput}
+                  onChangeText={setNotionTokenInput}
+                  placeholder={t.profile.notionTokenPlaceholder}
+                  placeholderTextColor={theme.colors.textMuted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  secureTextEntry={!showNotionToken}
+                  style={[
+                    styles.notionTokenInput,
+                    { color: theme.colors.textPrimary },
+                  ]}
+                />
+                <ScalePressable
+                  onPress={() => setShowNotionToken((prev) => !prev)}
+                  style={{ paddingHorizontal: 8 }}
+                >
+                  <Feather
+                    name={showNotionToken ? 'eye-off' : 'eye'}
+                    size={15}
+                    color={theme.colors.textMuted}
+                  />
+                </ScalePressable>
+              </View>
+
+              <ScalePressable
+                onPress={handleConnectNotion}
+                style={[
+                  styles.notionConnectBtn,
+                  {
+                    backgroundColor: theme.colors.primary,
+                    opacity: notionBusy ? 0.7 : 1,
+                  },
+                ]}
+              >
+                {notionBusy ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <>
+                    <Feather
+                      name="link-2"
+                      size={14}
+                      color="#FFFFFF"
+                      style={{ marginRight: 6 }}
+                    />
+                    <Text style={styles.notionConnectBtnText}>
+                      {t.profile.notionConnectBtn}
+                    </Text>
+                  </>
+                )}
+              </ScalePressable>
+            </View>
+          )}
+
+          {notionNotice ? (
+            <Text
+              style={[
+                styles.emailNoticeText,
+                {
+                  color: notionNotice.isError
+                    ? theme.colors.danger
+                    : theme.colors.primaryDeep,
+                },
+              ]}
+            >
+              {notionNotice.text}
+            </Text>
           ) : null}
         </Animated.View>
 
@@ -1815,6 +2270,125 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   connectGoogleText: {
+    fontSize: 12,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  notionIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+  },
+  notionLetter: {
+    fontSize: 17,
+    fontFamily: FONT_FAMILIES.extrabold,
+  },
+  notionSetupBox: {
+    marginTop: 12,
+    gap: 10,
+  },
+  notionGuideBox: {
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 12,
+    gap: 4,
+  },
+  notionGuideTitle: {
+    fontSize: 12,
+    fontFamily: FONT_FAMILIES.bold,
+    marginBottom: 2,
+  },
+  notionGuideStep: {
+    fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.regular,
+    lineHeight: 16,
+  },
+  notionTokenInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 42,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingLeft: 12,
+  },
+  notionTokenInput: {
+    flex: 1,
+    fontSize: 12.5,
+    fontFamily: FONT_FAMILIES.regular,
+  },
+  notionConnectBtn: {
+    height: 40,
+    borderRadius: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notionConnectBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  notionConnectedBox: {
+    marginTop: 12,
+    gap: 10,
+  },
+  notionWorkspacePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 9999,
+  },
+  notionWorkspaceText: {
+    fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.bold,
+  },
+  notionTargetsTitle: {
+    fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.semibold,
+  },
+  notionNoTargetsText: {
+    fontSize: 11.5,
+    fontFamily: FONT_FAMILIES.regular,
+    lineHeight: 16,
+  },
+  notionTargetsList: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  notionTargetChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+    maxWidth: '100%',
+  },
+  notionTargetText: {
+    fontSize: 12,
+    fontFamily: FONT_FAMILIES.semibold,
+    flexShrink: 1,
+  },
+  notionFooterActions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 2,
+  },
+  notionActionBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  notionActionText: {
     fontSize: 12,
     fontFamily: FONT_FAMILIES.bold,
   },
