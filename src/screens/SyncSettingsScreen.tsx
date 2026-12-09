@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -39,6 +39,37 @@ export const SyncSettingsScreen: React.FC<SyncSettingsScreenProps> = ({
     setForcedOffline,
     checkNow,
   } = useNetwork();
+  const [syncingNow, setSyncingNow] = useState(false);
+  const syncingRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const isBusy = syncingNow || isSyncing || networkStatus === 'checking';
+
+  const handlePressSyncNow = async () => {
+    if (syncingRef.current || isBusy) return;
+    syncingRef.current = true;
+    setSyncingNow(true);
+    try {
+      await singleFlight.run('sync-now', async () => {
+        const online = await checkNow(true);
+        if (online && onSyncNow) {
+          await onSyncNow();
+        }
+      });
+    } finally {
+      syncingRef.current = false;
+      if (mountedRef.current) {
+        setSyncingNow(false);
+      }
+    }
+  };
 
   return (
     <View
@@ -165,30 +196,33 @@ export const SyncSettingsScreen: React.FC<SyncSettingsScreenProps> = ({
           ) : null}
 
           <ScalePressable
-            disabled={
-              isSyncing ||
-              networkStatus === 'checking' ||
-              singleFlight.isPending('sync-now')
-            }
-            onPress={async () => {
-              await singleFlight.run('sync-now', async () => {
-                const online = await checkNow(true);
-                if (online && onSyncNow) {
-                  await onSyncNow();
-                }
-              });
-            }}
+            disabled={isBusy}
+            onPress={() => void handlePressSyncNow()}
             style={[
               styles.syncBtn,
               {
                 borderColor: theme.colors.border,
                 backgroundColor: theme.colors.surfaceMuted,
-                opacity: isSyncing || networkStatus === 'checking' ? 0.7 : 1,
+                opacity: isBusy ? 0.65 : 1,
               },
             ]}
           >
-            {isSyncing || networkStatus === 'checking' ? (
-              <ActivityIndicator size="small" color={theme.colors.primary} />
+            {isBusy ? (
+              <>
+                <ActivityIndicator
+                  size="small"
+                  color={theme.colors.primary}
+                  style={{ marginRight: 6 }}
+                />
+                <Text
+                  style={[
+                    styles.syncBtnText,
+                    { color: theme.colors.primaryDeep },
+                  ]}
+                >
+                  {t.profile.syncingNowBtn}
+                </Text>
+              </>
             ) : (
               <>
                 <Feather

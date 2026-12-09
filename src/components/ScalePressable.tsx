@@ -32,6 +32,7 @@ export const ScalePressable: React.FC<ScalePressableProps> = ({
     <AnimatedPressable
       {...rest}
       onPressIn={(e) => {
+        if (rest.disabled) return;
         scale.value = withSpring(scaleTo, { damping: 16, stiffness: 320 });
         onPressIn?.(e);
       }}

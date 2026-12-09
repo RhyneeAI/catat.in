@@ -22,6 +22,7 @@ interface NetworkContextValue {
   isOnline: boolean;
   forcedOffline: boolean;
   pendingSyncCount: number;
+  pendingNoteIds: string[];
   isSyncing: boolean;
   lastSyncedAt: string | null;
   lastLatencyMs: number | null;
@@ -29,6 +30,7 @@ interface NetworkContextValue {
   checkNow: (manualVerify?: boolean) => Promise<boolean>;
   reportNetworkFailure: () => void;
   setPendingSyncCount: (count: number) => void;
+  setPendingNoteIds: (ids: string[]) => void;
   setIsSyncing: (syncing: boolean) => void;
   setLastSyncedAt: (iso: string | null) => void;
 }
@@ -38,6 +40,7 @@ const NetworkContext = createContext<NetworkContextValue>({
   isOnline: true,
   forcedOffline: false,
   pendingSyncCount: 0,
+  pendingNoteIds: [],
   isSyncing: false,
   lastSyncedAt: null,
   lastLatencyMs: null,
@@ -45,6 +48,7 @@ const NetworkContext = createContext<NetworkContextValue>({
   checkNow: async () => true,
   reportNetworkFailure: () => undefined,
   setPendingSyncCount: () => undefined,
+  setPendingNoteIds: () => undefined,
   setIsSyncing: () => undefined,
   setLastSyncedAt: () => undefined,
 });
@@ -60,6 +64,7 @@ export const NetworkProvider: React.FC<{ children: React.ReactNode }> = ({
   const [isChecking, setIsChecking] = useState(false);
   const [forcedOffline, setForcedOfflineState] = useState(false);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [pendingNoteIds, setPendingNoteIds] = useState<string[]>([]);
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
@@ -226,6 +231,7 @@ export const NetworkProvider: React.FC<{ children: React.ReactNode }> = ({
         isOnline: !forcedOffline && stability.status === 'online',
         forcedOffline,
         pendingSyncCount,
+        pendingNoteIds,
         isSyncing,
         lastSyncedAt,
         lastLatencyMs,
@@ -233,6 +239,7 @@ export const NetworkProvider: React.FC<{ children: React.ReactNode }> = ({
         checkNow,
         reportNetworkFailure,
         setPendingSyncCount,
+        setPendingNoteIds,
         setIsSyncing,
         setLastSyncedAt,
       }}

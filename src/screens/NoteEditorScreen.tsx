@@ -13,7 +13,9 @@ import {
 import { Feather, FontAwesome5 } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import Animated, {
+  FadeIn,
   FadeInUp,
+  FadeOut,
   FadeOutDown,
   useAnimatedRef,
 } from 'react-native-reanimated';
@@ -117,8 +119,12 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
 }) => {
   const { theme, mode } = useTheme();
   const { language, t } = useLanguage();
-  const { isOnline, forcedOffline } = useNetwork();
+  const { isOnline, forcedOffline, pendingNoteIds } = useNetwork();
   const singleFlight = useSingleFlight(500);
+  const isPendingUpload = pendingNoteIds.includes(note.id);
+  const offlinePillBg =
+    mode === 'dark' ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7';
+  const offlinePillText = mode === 'dark' ? '#FCD34D' : '#B45309';
   const scrollableRef = useAnimatedRef<Animated.ScrollView>();
   const [title, setTitle] = useState(note.title);
   const [blocks, setBlocks] = useState<NoteBlock[]>(note.content);
@@ -308,6 +314,24 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
     };
   }, [note.id]);
 
+  // Auto-dismiss Notion / offline notice banner after 3.5 seconds
+  useEffect(() => {
+    if (!notionUploadNotice) return;
+    const timer = setTimeout(() => {
+      setNotionUploadNotice(null);
+    }, 3500);
+    return () => clearTimeout(timer);
+  }, [notionUploadNotice]);
+
+  // Auto-dismiss image upload error banner after 4.5 seconds
+  useEffect(() => {
+    if (!uploadError) return;
+    const timer = setTimeout(() => {
+      setUploadError(null);
+    }, 4500);
+    return () => clearTimeout(timer);
+  }, [uploadError]);
+
   const canUndo = historyIndex > 0;
   const canRedo = historyIndex < history.length - 1;
 
@@ -321,18 +345,23 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
   const persistCurrentDraft = useCallback(async () => {
     const d = draftRef.current;
     hasPendingSaveRef.current = false;
-    await onSaveNoteRef.current({
-      ...noteRef.current,
-      title: d.title,
-      content: d.blocks,
-      labels: d.labels,
-      category_id: d.categoryId,
-      is_pinned: d.isPinned,
-      color_tint: d.colorTint,
-      word_count: calculateWordCount(d.title, d.blocks),
-      updated_at: new Date().toISOString(),
-    });
-    setSaveStatus('saved');
+    try {
+      await onSaveNoteRef.current({
+        ...noteRef.current,
+        title: d.title,
+        content: d.blocks,
+        labels: d.labels,
+        category_id: d.categoryId,
+        is_pinned: d.isPinned,
+        color_tint: d.colorTint,
+        word_count: calculateWordCount(d.title, d.blocks),
+        updated_at: new Date().toISOString(),
+      });
+    } catch {
+      // Offline / transient save failures are queued by App or retried on next edit
+    } finally {
+      setSaveStatus('saved');
+    }
   }, []);
 
   const scheduleSaveAfterEdit = useCallback(
@@ -1186,7 +1215,12 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
         <View
           style={[
             styles.autosavePill,
-            { backgroundColor: theme.colors.calloutBackground },
+            {
+              backgroundColor:
+                saveStatus !== 'saving' && isPendingUpload
+                  ? offlinePillBg
+                  : theme.colors.calloutBackground,
+            },
           ]}
         >
           <View
@@ -1194,22 +1228,37 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
               styles.autosaveDot,
               {
                 backgroundColor:
-                  saveStatus === 'saving' ? '#F59E0B' : theme.colors.primary,
+                  saveStatus === 'saving' || isPendingUpload
+                    ? '#F59E0B'
+                    : theme.colors.primary,
               },
             ]}
           />
-          <FontAwesome5
-            name="cloud"
-            size={11}
-            color={theme.colors.primaryDeep}
-          />
+          {saveStatus !== 'saving' && isPendingUpload ? (
+            <Feather name="cloud-off" size={11} color={offlinePillText} />
+          ) : (
+            <FontAwesome5
+              name="cloud"
+              size={11}
+              color={theme.colors.primaryDeep}
+            />
+          )}
           <Text
             style={[
               styles.autosaveText,
-              { color: theme.colors.primaryDeep },
+              {
+                color:
+                  saveStatus !== 'saving' && isPendingUpload
+                    ? offlinePillText
+                    : theme.colors.primaryDeep,
+              },
             ]}
           >
-            {saveStatus === 'saving' ? t.editor.saving : t.editor.saved}
+            {saveStatus === 'saving'
+              ? t.editor.saving
+              : isPendingUpload
+                ? t.editor.savedOfflinePending
+                : t.editor.saved}
           </Text>
         </View>
 
@@ -1356,7 +1405,9 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
       </ScrollView>
 
       {notionUploadNotice ? (
-        <View
+        <Animated.View
+          entering={FadeIn.duration(180)}
+          exiting={FadeOut.duration(180)}
           style={[
             styles.notionNoticeBanner,
             {
@@ -1381,7 +1432,21 @@ export const NoteEditorScreen: React.FC<NoteEditorScreenProps> = ({
           >
             {notionUploadNotice.text}
           </Text>
-        </View>
+          <Pressable
+            hitSlop={6}
+            onPress={() => setNotionUploadNotice(null)}
+          >
+            <Feather
+              name="x"
+              size={14}
+              color={
+                notionUploadNotice.isError
+                  ? theme.colors.danger
+                  : theme.colors.primaryDeep
+              }
+            />
+          </Pressable>
+        </Animated.View>
       ) : null}
 
       {/* Context Chips & Word Count Row */}
@@ -2350,6 +2415,10 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILIES.bold,
   },
   notionNoticeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
     marginHorizontal: 16,
     marginBottom: 8,
     borderRadius: 10,
@@ -2358,6 +2427,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   notionNoticeText: {
+    flex: 1,
     fontSize: 12,
     fontFamily: FONT_FAMILIES.semibold,
   },

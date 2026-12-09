@@ -9,6 +9,7 @@ import {
 } from '../src/services/networkService';
 import {
   enqueueSyncOperation,
+  extractPendingNoteIds,
   flushSyncQueue,
   generateOfflineNoteId,
   loadOfflineSnapshot,
@@ -304,5 +305,88 @@ describe('Task 11: Strict Offline/Online Detection & Sync Queue', () => {
     ).rejects.toThrow('temporary error');
     const retry = await lock.run('failing-post', async () => 'recovered');
     expect(retry).toEqual({ skipped: false, value: 'recovered' });
+  });
+
+  test('extracts pending offline note IDs for badges and clears them once sync queue flushes', async () => {
+    const storage = createMemStorage();
+    const uid = 'u-offline-badge';
+
+    const noteId = generateOfflineNoteId();
+    const q1 = await enqueueSyncOperation(
+      uid,
+      {
+        type: 'upsert_note',
+        note: {
+          id: noteId,
+          user_id: uid,
+          title: 'Offline Draft',
+          content: [{ id: 'b1', type: 'paragraph', content: 'Draft' }],
+        },
+      },
+      storage
+    );
+    const q2 = await enqueueSyncOperation(
+      uid,
+      {
+        type: 'toggle_pin',
+        noteId: 'n-existing',
+        isPinned: true,
+      },
+      storage
+    );
+
+    expect(extractPendingNoteIds(q1)).toEqual([noteId]);
+    expect(extractPendingNoteIds(q2)).toEqual([noteId, 'n-existing']);
+
+    const mockClient = {
+      from: () => ({
+        upsert: () => ({
+          select: () => ({
+            single: async () => ({
+              data: { id: noteId, user_id: uid, title: 'Offline Draft' },
+              error: null,
+            }),
+          }),
+        }),
+        update: () => ({
+          eq: () => ({
+            select: () => ({
+              single: async () => ({
+                data: { id: 'n-existing', is_pinned: true },
+                error: null,
+              }),
+            }),
+          }),
+        }),
+      }),
+    } as unknown as SupabaseClient;
+
+    const flushRes = await flushSyncQueue(uid, {
+      client: mockClient,
+      storage,
+      ignoreLock: true,
+    });
+    expect(flushRes.flushedCount).toBe(2);
+    expect(flushRes.remainingCount).toBe(0);
+    expect(extractPendingNoteIds(flushRes.remainingQueue ?? [])).toEqual([]);
+  });
+
+  test('detects wrapped Android DNS / fetch failed errors as network errors while ignoring non-network errors', () => {
+    expect(
+      isLikelyNetworkError(
+        new Error(
+          'Error: fetch failed: java.net.UnknownHostException: Unable to resolve host "nirgjolqfzjxbfwmwnuh.supabase.co": No address associated with hostname'
+        )
+      )
+    ).toBe(true);
+    expect(isLikelyNetworkError(new TypeError('Network request failed'))).toBe(
+      true
+    );
+    expect(isLikelyNetworkError('ERR_INTERNET_DISCONNECTED')).toBe(true);
+    expect(
+      isLikelyNetworkError(
+        new Error('duplicate key value violates unique constraint')
+      )
+    ).toBe(false);
   });
 });

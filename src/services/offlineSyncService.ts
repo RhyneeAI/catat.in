@@ -229,8 +229,31 @@ export async function enqueueSyncOperation(
 export interface FlushSyncResult {
   flushedCount: number;
   remainingCount: number;
+  remainingQueue?: OfflineSyncOperation[];
   abortedByNetwork: boolean;
   lastError?: string;
+}
+
+/**
+ * Extracts unique note IDs that currently have un-uploaded offline changes
+ * waiting in the local sync outbox.
+ */
+export function extractPendingNoteIds(queue: OfflineSyncOperation[]): string[] {
+  const ids = new Set<string>();
+  for (const op of queue) {
+    if (op.type === 'upsert_note') {
+      ids.add(op.note.id);
+    } else if (op.type === 'toggle_pin') {
+      ids.add(op.noteId);
+    } else if (op.type === 'move_to_trash' || op.type === 'restore_note') {
+      ids.add(op.noteId);
+    } else if (op.type === 'batch_trash') {
+      for (const noteId of op.noteIds) {
+        ids.add(noteId);
+      }
+    }
+  }
+  return Array.from(ids);
 }
 
 async function executeOperation(
@@ -274,13 +297,19 @@ export async function flushSyncQueue(
   } = {}
 ): Promise<FlushSyncResult> {
   if (!userId) {
-    return { flushedCount: 0, remainingCount: 0, abortedByNetwork: false };
+    return {
+      flushedCount: 0,
+      remainingCount: 0,
+      remainingQueue: [],
+      abortedByNetwork: false,
+    };
   }
   if (isFlushingLock && !options.ignoreLock) {
     const existing = await loadSyncQueue(userId, options.storage);
     return {
       flushedCount: 0,
       remainingCount: existing.length,
+      remainingQueue: existing,
       abortedByNetwork: false,
     };
   }
@@ -292,7 +321,12 @@ export async function flushSyncQueue(
   try {
     const queue = await loadSyncQueue(userId, storage);
     if (queue.length === 0) {
-      return { flushedCount: 0, remainingCount: 0, abortedByNetwork: false };
+      return {
+        flushedCount: 0,
+        remainingCount: 0,
+        remainingQueue: [],
+        abortedByNetwork: false,
+      };
     }
 
     let flushedCount = 0;
@@ -310,6 +344,7 @@ export async function flushSyncQueue(
           return {
             flushedCount,
             remainingCount: remaining.length,
+            remainingQueue: remaining,
             abortedByNetwork: true,
             lastError: err instanceof Error ? err.message : 'Network dropped',
           };
@@ -323,6 +358,7 @@ export async function flushSyncQueue(
     return {
       flushedCount,
       remainingCount: remaining.length,
+      remainingQueue: remaining,
       abortedByNetwork: false,
     };
   } finally {

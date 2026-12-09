@@ -101,8 +101,17 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
 }) => {
   const { theme, mode } = useTheme();
   const { language, t } = useLanguage();
-  const { status: netStatus, pendingSyncCount, isSyncing, checkNow } =
-    useNetwork();
+  const {
+    status: netStatus,
+    pendingSyncCount,
+    pendingNoteIds,
+    isSyncing,
+    checkNow,
+  } = useNetwork();
+  const pendingNoteIdSet = useMemo(
+    () => new Set(pendingNoteIds),
+    [pendingNoteIds]
+  );
   const singleFlight = useSingleFlight(500);
   const scrollableRef = useAnimatedRef<Animated.ScrollView>();
   const keyExtractor = useCallback((item: Note) => item.id, []);
@@ -232,6 +241,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
       const hasFailedImg = Boolean(failedImages[note.id]);
       const hasGalleryImage = Boolean(summary.firstImage && !hasFailedImg);
       const isSelected = selectedIds.includes(note.id);
+      const isPendingUpload = pendingNoteIdSet.has(note.id);
       const isGrid = layoutMode === 'grid';
 
       return (
@@ -244,7 +254,7 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
             isGrid && styles.noteCardGridGallery,
             {
               backgroundColor: cardBg,
-              borderColor: theme.colors.border,
+              borderColor: isPendingUpload ? '#F59E0B' : theme.colors.border,
               overflow: 'hidden',
             },
           ]}
@@ -428,24 +438,57 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
             </View>
           </View>
 
-          {/* Card Footer: Timestamp + Monochrome Type Indicator */}
-          <View style={styles.cardFooterRow}>
-            <Text
-              style={[styles.timestampText, { color: theme.colors.textMuted }]}
-            >
-              {formatRelativeTime(note.updated_at, new Date(), language)}
-            </Text>
-            <Feather
-              name={
-                summary.checklistItems.length > 0
-                  ? 'check-square'
-                  : summary.firstImage
-                  ? 'image'
-                  : 'file-text'
-              }
-              size={13}
-              color={theme.colors.textMuted}
-            />
+          {/* Card Bottom: Optional Offline Pending Strip + Footer */}
+          <View>
+            {isPendingUpload ? (
+              <View
+                style={[
+                  styles.offlinePendingStrip,
+                  {
+                    backgroundColor:
+                      mode === 'dark'
+                        ? 'rgba(245, 158, 11, 0.18)'
+                        : '#FEF3C7',
+                    borderColor: '#F59E0B',
+                  },
+                ]}
+              >
+                <Feather
+                  name="cloud-off"
+                  size={11}
+                  color={mode === 'dark' ? '#FCD34D' : '#B45309'}
+                />
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.offlinePendingText,
+                    { color: mode === 'dark' ? '#FCD34D' : '#B45309' },
+                  ]}
+                >
+                  {t.home.offlinePendingBadge}
+                </Text>
+              </View>
+            ) : null}
+
+            {/* Card Footer: Timestamp + Monochrome Type Indicator */}
+            <View style={styles.cardFooterRow}>
+              <Text
+                style={[styles.timestampText, { color: theme.colors.textMuted }]}
+              >
+                {formatRelativeTime(note.updated_at, new Date(), language)}
+              </Text>
+              <Feather
+                name={
+                  summary.checklistItems.length > 0
+                    ? 'check-square'
+                    : summary.firstImage
+                    ? 'image'
+                    : 'file-text'
+                }
+                size={13}
+                color={theme.colors.textMuted}
+              />
+            </View>
           </View>
         </Sortable.Touchable>
       );
@@ -457,9 +500,11 @@ export const HomeNotesScreen: React.FC<HomeNotesScreenProps> = ({
       mode,
       onSelectNote,
       onTogglePinNote,
+      pendingNoteIdSet,
       selectedIds,
       selectionMode,
       t.common.untitledNote,
+      t.home.offlinePendingBadge,
       t.home.tapToWrite,
       theme.colors,
       toggleSelectNoteId,
@@ -1541,6 +1586,21 @@ const styles = StyleSheet.create({
   categoryBadgeRow: {
     flexDirection: 'row',
     marginBottom: 8,
+  },
+  offlinePendingStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    marginBottom: 8,
+  },
+  offlinePendingText: {
+    flex: 1,
+    fontSize: 10.5,
+    fontFamily: FONT_FAMILIES.bold,
   },
   categoryBadge: {
     paddingHorizontal: 8,

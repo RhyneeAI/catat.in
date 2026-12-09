@@ -94,6 +94,7 @@ import { isLikelyNetworkError } from './src/services/networkService';
 import {
   NewOfflineSyncOperation,
   enqueueSyncOperation,
+  extractPendingNoteIds,
   flushSyncQueue,
   generateOfflineNoteId,
   loadOfflineSnapshot,
@@ -138,9 +139,11 @@ const MainShell: React.FC = () => {
     isOnline,
     forcedOffline,
     pendingSyncCount,
+    pendingNoteIds,
     isSyncing,
     reportNetworkFailure,
     setPendingSyncCount,
+    setPendingNoteIds,
     setIsSyncing,
     setLastSyncedAt,
   } = useNetwork();
@@ -243,8 +246,9 @@ const MainShell: React.FC = () => {
     async (uid: string, op: NewOfflineSyncOperation) => {
       const nextQueue = await enqueueSyncOperation(uid, op);
       setPendingSyncCount(nextQueue.length);
+      setPendingNoteIds(extractPendingNoteIds(nextQueue));
     },
-    [setPendingSyncCount]
+    [setPendingNoteIds, setPendingSyncCount]
   );
 
   const refreshNotionSection = useCallback(
@@ -292,6 +296,7 @@ const MainShell: React.FC = () => {
           loadPersistedNoteOrder(uid),
         ]);
         setPendingSyncCount(pendingQueue.length);
+        setPendingNoteIds(extractPendingNoteIds(pendingQueue));
 
         if (cached) {
           const mergedCached = mergeNotesWithPendingQueue(
@@ -324,6 +329,9 @@ const MainShell: React.FC = () => {
           try {
             const flushRes = await flushSyncQueue(uid);
             setPendingSyncCount(flushRes.remainingCount);
+            if (flushRes.remainingQueue) {
+              setPendingNoteIds(extractPendingNoteIds(flushRes.remainingQueue));
+            }
             if (flushRes.abortedByNetwork) {
               reportNetworkFailure();
               return;
@@ -347,6 +355,7 @@ const MainShell: React.FC = () => {
         setActiveNotes(orderedActive);
         setTrashNotes(merged.trashNotes);
         setPendingSyncCount(remainingQueue.length);
+        setPendingNoteIds(extractPendingNoteIds(remainingQueue));
         setLastSyncedAt(new Date().toISOString());
 
         await saveOfflineSnapshot(uid, {
@@ -366,8 +375,32 @@ const MainShell: React.FC = () => {
         }
       }
     },
-    [reportNetworkFailure, setIsSyncing, setLastSyncedAt, setPendingSyncCount]
+    [
+      reportNetworkFailure,
+      setIsSyncing,
+      setLastSyncedAt,
+      setPendingNoteIds,
+      setPendingSyncCount,
+    ]
   );
+
+  // Keep pendingNoteIds hydrated from persistent sync queue even across Fast Refresh
+  useEffect(() => {
+    if (!userId || pendingSyncCount === 0 || pendingNoteIds.length > 0) {
+      return;
+    }
+    let mounted = true;
+    void loadSyncQueue(userId).then((q) => {
+      if (!mounted) return;
+      const extracted = extractPendingNoteIds(q);
+      if (extracted.length > 0) {
+        setPendingNoteIds(extracted);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [pendingNoteIds.length, pendingSyncCount, setPendingNoteIds, userId]);
 
   // Automatically flush queued offline mutations once connectivity is verified online
   useEffect(() => {
@@ -388,6 +421,9 @@ const MainShell: React.FC = () => {
         const res = await flushSyncQueue(userId);
         if (cancelled) return;
         setPendingSyncCount(res.remainingCount);
+        if (res.remainingQueue) {
+          setPendingNoteIds(extractPendingNoteIds(res.remainingQueue));
+        }
         if (res.abortedByNetwork) {
           reportNetworkFailure();
         } else if (res.flushedCount > 0) {
@@ -410,6 +446,7 @@ const MainShell: React.FC = () => {
     refreshData,
     reportNetworkFailure,
     setIsSyncing,
+    setPendingNoteIds,
     setPendingSyncCount,
   ]);
 
@@ -507,6 +544,8 @@ const MainShell: React.FC = () => {
           setProfile(null);
           setActiveNotes([]);
           setTrashNotes([]);
+          setPendingSyncCount(0);
+          setPendingNoteIds([]);
           setRegisteredDevices([]);
           setDeviceLimitCandidates(null);
           setGoogleConnected(false);

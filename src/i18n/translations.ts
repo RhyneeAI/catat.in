@@ -82,6 +82,7 @@ export interface Translations {
     statusOffline: string;
     statusChecking: string;
     statusSyncing: string;
+    offlinePendingBadge: string;
     notionSectionTitle: string;
     notionHubTitle: string;
     notionSearchPlaceholder: string;
@@ -116,6 +117,7 @@ export interface Translations {
     title: string;
     saving: string;
     saved: string;
+    savedOfflinePending: string;
     uploadNotionBtn: string;
     uploadingNotionBtn: string;
     uploadNotionSuccess: string;
@@ -259,6 +261,7 @@ export interface Translations {
     offlinePendingLabel: string;
     allSyncedLabel: string;
     syncNowBtn: string;
+    syncingNowBtn: string;
     lastSyncedLabel: string;
     menuPrefsSection: string;
     menuSettingsSection: string;
@@ -366,6 +369,7 @@ export const translations: Record<AppLanguage, Translations> = {
       statusOffline: 'Offline',
       statusChecking: 'Cek...',
       statusSyncing: 'Sinkron...',
+      offlinePendingBadge: 'Offline · Belum upload',
       notionSectionTitle: 'LAINNYA',
       notionHubTitle: 'Workspace Notion',
       notionSearchPlaceholder: 'Cari halaman Notion...',
@@ -404,6 +408,7 @@ export const translations: Record<AppLanguage, Translations> = {
       title: 'Editor Catatan',
       saving: 'Menyimpan...',
       saved: 'Tersimpan otomatis',
+      savedOfflinePending: 'Tersimpan offline · Belum upload',
       uploadNotionBtn: 'Upload ke Notion',
       uploadingNotionBtn: 'Mengunggah...',
       uploadNotionSuccess: 'Berhasil diunggah ke Notion:',
@@ -567,6 +572,7 @@ export const translations: Record<AppLanguage, Translations> = {
       offlinePendingLabel: 'perubahan menunggu sinkronisasi',
       allSyncedLabel: 'Semua catatan sudah tersinkron ke cloud',
       syncNowBtn: 'Cek & Sinkronkan',
+      syncingNowBtn: 'Memeriksa & menyinkronkan...',
       lastSyncedLabel: 'Terakhir sinkron:',
       menuPrefsSection: 'PREFERENSI',
       menuSettingsSection: 'PENGATURAN AKUN & LAYANAN',
@@ -674,6 +680,7 @@ export const translations: Record<AppLanguage, Translations> = {
       statusOffline: 'Offline',
       statusChecking: 'Checking...',
       statusSyncing: 'Syncing...',
+      offlinePendingBadge: 'Offline · Pending',
       notionSectionTitle: 'OTHERS',
       notionHubTitle: 'Notion Workspace',
       notionSearchPlaceholder: 'Search Notion pages...',
@@ -712,6 +719,7 @@ export const translations: Record<AppLanguage, Translations> = {
       title: 'Note Editor',
       saving: 'Saving...',
       saved: 'Auto-saved',
+      savedOfflinePending: 'Saved offline · Pending upload',
       uploadNotionBtn: 'Upload to Notion',
       uploadingNotionBtn: 'Uploading...',
       uploadNotionSuccess: 'Uploaded to Notion:',
@@ -875,6 +883,7 @@ export const translations: Record<AppLanguage, Translations> = {
       offlinePendingLabel: 'changes waiting to sync',
       allSyncedLabel: 'All notes are synced to cloud',
       syncNowBtn: 'Verify & Sync Now',
+      syncingNowBtn: 'Verifying & syncing...',
       lastSyncedLabel: 'Last synced:',
       menuPrefsSection: 'PREFERENCES',
       menuSettingsSection: 'ACCOUNT & SERVICES',

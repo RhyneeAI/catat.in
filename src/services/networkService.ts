@@ -40,7 +40,7 @@ export function isLikelyNetworkError(err: unknown): boolean {
       : String(err).toLowerCase();
 
   if (err instanceof TypeError) {
-    return (
+    if (
       !message ||
       message.includes('fetch') ||
       message.includes('network') ||
@@ -48,21 +48,54 @@ export function isLikelyNetworkError(err: unknown): boolean {
       message.includes('abort') ||
       message.includes('internet') ||
       message.includes('connect')
-    );
+    ) {
+      return true;
+    }
   }
 
-  return (
-    message.includes('network request failed') ||
-    message.includes('failed to fetch') ||
-    message.includes('networkerror') ||
-    message.includes('timed out') ||
-    message.includes('timeout') ||
-    message.includes('offline') ||
-    message.includes('econnrefused') ||
-    message.includes('enotfound') ||
-    message.includes('etimedout') ||
-    message.includes('load failed')
-  );
+  const networkPatterns = [
+    'network request failed',
+    'network error',
+    'failed to fetch',
+    'fetch failed',
+    'networkerror',
+    'unknownhostexception',
+    'unable to resolve host',
+    'no address associated with hostname',
+    'timed out',
+    'timeout',
+    'offline',
+    'internet connection',
+    'econnrefused',
+    'econnreset',
+    'enotfound',
+    'etimedout',
+    'enetunreach',
+    'ehostunreach',
+    'eai_again',
+    'epipe',
+    'err_network',
+    'err_name_not_resolved',
+    'err_internet_disconnected',
+    'nsurlerrordomain',
+    'could not connect',
+    'cannot connect',
+    'load failed',
+  ];
+
+  if (networkPatterns.some((pattern) => message.includes(pattern))) {
+    return true;
+  }
+
+  if (
+    typeof err === 'object' &&
+    'cause' in err &&
+    (err as { cause?: unknown }).cause
+  ) {
+    return isLikelyNetworkError((err as { cause?: unknown }).cause);
+  }
+
+  return false;
 }
 
 export function computeBackoffDelayMs(
