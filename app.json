@@ -7,6 +7,7 @@
     "icon": "./assets/icon.png",
     "scheme": "catatin",
     "userInterfaceStyle": "automatic",
+    "backgroundColor": "#FAF8FF",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.catatin.app"
@@ -23,6 +24,30 @@
         "projectId": "07aa9e55-a6ab-4b02-8b28-3100a2f8f9e6"
       }
     },
-    "owner": "rhyneeai"
+    "owner": "rhyneeai",
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": false,
+            "enableShrinkResourcesInReleaseBuilds": false
+          }
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/adaptive-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#FAF8FF",
+          "dark": {
+            "image": "./assets/adaptive-icon.png",
+            "backgroundColor": "#0F172A"
+          }
+        }
+      ]
+    ]
   }
 }

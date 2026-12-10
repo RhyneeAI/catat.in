@@ -25,14 +25,19 @@ import {
   useFonts,
 } from '@expo-google-fonts/inter';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import * as SplashScreen from 'expo-splash-screen';
 import * as WebBrowser from 'expo-web-browser';
 import Animated, {
-  FadeIn,
   SlideInRight,
   SlideOutRight,
 } from 'react-native-reanimated';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  initialWindowMetrics,
+} from 'react-native-safe-area-context';
 import { DismissibleModalBackdrop } from './src/components/DismissibleModalBackdrop';
+import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { LanguageProvider, useLanguage } from './src/context/LanguageContext';
 import { NetworkProvider, useNetwork } from './src/context/NetworkContext';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
@@ -132,6 +137,12 @@ try {
   // Ignore when running outside a WebBrowser-capable environment
 }
 
+try {
+  void SplashScreen.preventAutoHideAsync();
+} catch {
+  // Ignore when running outside a native SplashScreen-capable environment
+}
+
 const MainShell: React.FC = () => {
   const { theme, mode } = useTheme();
   const { language, t } = useLanguage();
@@ -175,6 +186,8 @@ const MainShell: React.FC = () => {
   const [authSessionNotice, setAuthSessionNotice] = useState<string | null>(
     null
   );
+  const [isAuthReady, setIsAuthReady] = useState<boolean>(false);
+  const splashHiddenRef = useRef(false);
 
   const isOnlineRef = useRef(isOnline);
   isOnlineRef.current = isOnline;
@@ -525,11 +538,27 @@ const MainShell: React.FC = () => {
       }
     };
 
-    supabase.auth.getSession().then(({ data }) => {
-      if (data.session?.user) {
-        activateSession(data.session.user.id, data.session.user.email);
+    let active = true;
+    const authTimeout = setTimeout(() => {
+      if (active) {
+        setIsAuthReady(true);
       }
-    });
+    }, 1500);
+
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!active) return;
+        if (data.session?.user) {
+          activateSession(data.session.user.id, data.session.user.email);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) {
+          setIsAuthReady(true);
+        }
+      });
 
     const { data: listener } = supabase.auth.onAuthStateChange(
       (event, session) => {
@@ -598,11 +627,33 @@ const MainShell: React.FC = () => {
     });
 
     return () => {
+      active = false;
+      clearTimeout(authTimeout);
       listener.subscription.unsubscribe();
       linkSub.remove();
       appStateSub.remove();
     };
   }, [refreshData, runDeviceSessionGuard]);
+
+  const hideSplashIfReady = useCallback(() => {
+    if (!isAuthReady || splashHiddenRef.current) {
+      return;
+    }
+    splashHiddenRef.current = true;
+    try {
+      void SplashScreen.hideAsync();
+    } catch {
+      // Ignore outside native SplashScreen environments
+    }
+  }, [isAuthReady]);
+
+  useEffect(() => {
+    if (!isAuthReady) return;
+    const frame = requestAnimationFrame(() => {
+      hideSplashIfReady();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [hideSplashIfReady, isAuthReady]);
 
   const handleSaveNote = useCallback(
     async (updated: Note) => {
@@ -657,17 +708,25 @@ const MainShell: React.FC = () => {
     [enqueueOfflineChange, persistLocalSnapshot, reportNetworkFailure, userId]
   );
 
+  if (!isAuthReady) {
+    return (
+      <View
+        style={[styles.flexOne, { backgroundColor: theme.colors.background }]}
+      />
+    );
+  }
+
   if (!userId) {
     return (
       <SafeAreaView
+        onLayout={hideSplashIfReady}
         style={[styles.safeArea, { backgroundColor: theme.colors.background }]}
       >
         <StatusBar
           barStyle={mode === 'dark' ? 'light-content' : 'dark-content'}
         />
-        <Animated.View
+        <View
           key={`auth-${language}`}
-          entering={FadeIn.duration(260)}
           style={styles.flexOne}
         >
           <AuthScreen
@@ -684,7 +743,7 @@ const MainShell: React.FC = () => {
               }
             }}
           />
-        </Animated.View>
+        </View>
       </SafeAreaView>
     );
   }
@@ -793,6 +852,7 @@ const MainShell: React.FC = () => {
 
   return (
     <SafeAreaView
+      onLayout={hideSplashIfReady}
       style={[styles.safeArea, { backgroundColor: theme.colors.background }]}
     >
       <StatusBar
@@ -1263,7 +1323,7 @@ const MainShell: React.FC = () => {
               entering={
                 idx > 0
                   ? SlideInRight.duration(230)
-                  : FadeIn.duration(200)
+                  : undefined
               }
               exiting={idx > 0 ? SlideOutRight.duration(200) : undefined}
               pointerEvents={isTop ? 'auto' : 'none'}
@@ -1588,17 +1648,19 @@ export default function App() {
   }
 
   return (
-    <GestureHandlerRootView style={styles.flexOne}>
-      <SafeAreaProvider>
-        <LanguageProvider>
-          <ThemeProvider>
-            <NetworkProvider>
-              <MainShell />
-            </NetworkProvider>
-          </ThemeProvider>
-        </LanguageProvider>
-      </SafeAreaProvider>
-    </GestureHandlerRootView>
+    <ErrorBoundary>
+      <GestureHandlerRootView style={styles.flexOne}>
+        <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+          <LanguageProvider>
+            <ThemeProvider>
+              <NetworkProvider>
+                <MainShell />
+              </NetworkProvider>
+            </ThemeProvider>
+          </LanguageProvider>
+        </SafeAreaProvider>
+      </GestureHandlerRootView>
+    </ErrorBoundary>
   );
 }
 
