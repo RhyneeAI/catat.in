@@ -864,7 +864,7 @@ export const translations: Record<AppLanguage, Translations> = {
       notionConnectedSuccess: 'Notion workspace connected!',
       notionDisconnectedSuccess: 'Notion connection disconnected.',
       notionAddAccountBtn: 'Add Notion Account',
-      notionFreePlanLimit: 'Maximum 2 Notion accounts connected (Free Plan)',
+      notionFreePlanLimit: 'Maximum 2 Notion accounts connected',
       notionActiveUploadBadge: 'Default',
       notionSetDefaultBtn: 'Set Default',
       notionUploadTargetTitle: 'Upload Destination (Pick 1):',
