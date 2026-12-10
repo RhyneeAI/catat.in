@@ -15,7 +15,7 @@
       "package": "com.catat.in.app",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0EA5E9"
+        "backgroundColor": "#FAF8FF"
       }
     },
     "extra": {
