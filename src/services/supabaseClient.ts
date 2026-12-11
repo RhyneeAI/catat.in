@@ -35,19 +35,33 @@ export function createAdaptiveStorage(): StorageAdapter {
   return inMemoryStorageAdapter;
 }
 
-export function resolveSupabaseEnv(env: Record<string, string | undefined> = process.env): {
+export function resolveSupabaseEnv(env?: Record<string, string | undefined>): {
   supabaseUrl: string;
   supabaseAnonKey: string;
 } {
+  // Static process.env.EXPO_PUBLIC_* reads are required so babel-preset-expo
+  // inlines them into production release bundles (dynamic env.* lookups stay undefined).
+  const staticSupabaseUrl =
+    process.env.EXPO_PUBLIC_SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+  const staticSupabaseAnonKey =
+    process.env.EXPO_PUBLIC_SUPABASE_KEY ||
+    process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
   const supabaseUrl =
-    env.EXPO_PUBLIC_SUPABASE_URL ||
-    env.NEXT_PUBLIC_SUPABASE_URL ||
+    (env !== undefined
+      ? env.EXPO_PUBLIC_SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL
+      : staticSupabaseUrl) ||
     'https://nirgjolqfzjxbfwmwnuh.supabase.co';
 
   const supabaseAnonKey =
-    env.EXPO_PUBLIC_SUPABASE_KEY ||
-    env.EXPO_PUBLIC_SUPABASE_ANON_KEY ||
-    env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    (env !== undefined
+      ? env.EXPO_PUBLIC_SUPABASE_KEY ||
+        env.EXPO_PUBLIC_SUPABASE_ANON_KEY ||
+        env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+      : staticSupabaseAnonKey) ||
     'public-anon-key-placeholder';
 
   return { supabaseUrl, supabaseAnonKey };
